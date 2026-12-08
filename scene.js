@@ -506,63 +506,159 @@ function makeNotebook() {
 
 
 // ---------------------------------------------------------------- PC towers with RGB
+// A real-looking case: chassis shell, grilled front with intake fans, glass side window with
+// a frame and a reflected streak, and an interior with depth (board, cooler, RAM, GPU, shroud,
+// cable channel) so the glass reads as glass and the RGB reads as lit hardware.
 const towers = [];
+const TWR = { W: 0.20, H: 0.46, D: 0.44 };
+const fanRingGeo = new THREE.TorusGeometry(0.052, 0.007, 8, 26);
+const fanHubGeo = new THREE.CircleGeometry(0.022, 16);
+const fanBladeGeo = new THREE.BoxGeometry(0.044, 0.013, 0.003);
+const fanBladeMat = new THREE.MeshStandardMaterial({ color: 0x14181e, roughness: 0.65, metalness: 0.25, side: THREE.DoubleSide });
+
+// one shared radial gradient for the light the case throws onto the desk
+const spillTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d');
+  const gr = x.createRadialGradient(64, 64, 2, 64, 64, 62);
+  gr.addColorStop(0, 'rgba(255,255,255,0.95)');
+  gr.addColorStop(0.35, 'rgba(255,255,255,0.45)');
+  gr.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = gr; x.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+})();
+// the soft diagonal highlight that makes a flat pane read as glass
+const streakTex = (() => {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 256;
+  const x = c.getContext('2d');
+  const gr = x.createLinearGradient(0, 256, 128, 0);
+  gr.addColorStop(0.00, 'rgba(255,255,255,0)');
+  gr.addColorStop(0.34, 'rgba(190,215,255,0.10)');
+  gr.addColorStop(0.46, 'rgba(235,245,255,0.55)');
+  gr.addColorStop(0.54, 'rgba(255,255,255,0.70)');
+  gr.addColorStop(0.64, 'rgba(180,205,240,0.12)');
+  gr.addColorStop(1.00, 'rgba(255,255,255,0)');
+  x.fillStyle = gr; x.fillRect(0, 0, 128, 256);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+})();
+
+function makeFan(rgbMats, { r = 0.052, blades = 0, x = 0, y = 0, z = 0, face = 'x', intensity = 2.4 }) {
+  const f = new THREE.Group();
+  const ringMat = new THREE.MeshStandardMaterial({ color: 0x0c0f14, emissive: 0xff2a6a, emissiveIntensity: intensity, roughness: 0.35, metalness: 0.1 });
+  const ring = new THREE.Mesh(fanRingGeo, ringMat);
+  ring.scale.setScalar(r / 0.052);
+  const hub = new THREE.Mesh(fanHubGeo, new THREE.MeshStandardMaterial({ color: 0x0a0c10, roughness: 0.5, metalness: 0.5 }));
+  hub.scale.setScalar(r / 0.052);
+  f.add(ring, hub);
+  for (let i = 0; i < blades; i++) {
+    const a = (i / blades) * Math.PI * 2;
+    const b = new THREE.Mesh(fanBladeGeo, fanBladeMat);
+    b.position.set(Math.cos(a) * r * 0.58, Math.sin(a) * r * 0.58, 0.002);
+    b.rotation.z = a + 0.35;
+    b.scale.setScalar(r / 0.052);
+    f.add(b);
+  }
+  if (face === 'x') f.rotation.y = Math.PI / 2;
+  else if (face === '-z') f.rotation.y = Math.PI;
+  f.position.set(x, y, z);
+  rgbMats.push(ringMat);
+  return f;
+}
+
 function makeTower(scale = 1, phase = 0) {
   const g = new THREE.Group();
-  const W = 0.21, H = 0.46, D = 0.44;
-  const caseMat = mat(0x101318, 0.42, 0.55);
-  // shell: five panels so the +x side can be glass
-  g.add(box(0.012, H, D, caseMat, -W / 2, H / 2, 0));            // left wall
-  g.add(box(W, H, 0.012, caseMat, 0, H / 2, D / 2));              // back wall
-  g.add(box(W, H, 0.012, caseMat, 0, H / 2, -D / 2));             // front wall
-  g.add(box(W, 0.012, D, caseMat, 0, H, 0));                      // top
-  g.add(box(W, 0.012, D, caseMat, 0, 0.006, 0));                  // base
-  // front fascia + vents
-  g.add(box(0.012, H - 0.04, D - 0.04, mat(0x0a0c10, 0.5, 0.6), -W / 2 - 0.002, H / 2, 0, 0.006));
-  for (let i = 0; i < 6; i++) {
-    g.add(box(0.006, 0.012, D - 0.09, mat(0x1c2027, 0.5, 0.7), -W / 2 - 0.008, 0.09 + i * 0.062, 0));
+  const { W, H, D } = TWR;
+  const rgbMats = [];
+  const spillMats = [];
+  const frame = mat(0x171a21, 0.42, 0.62);
+  const dark = mat(0x1a2029, 0.45, 0.45);
+  const grill = mat(0x0d1015, 0.5, 0.5);
+  const board = mat(0x1b2a36, 0.5, 0.35, { emissive: 0x16283a, emissiveIntensity: 0.45 });
+
+  // ---- chassis
+  g.add(box(0.010, H, D, frame, -W / 2, H / 2, 0));                  // solid side wall
+  g.add(box(W, H, 0.010, frame, 0, H / 2, D / 2));                   // rear
+  g.add(box(W, 0.010, D, frame, 0, H, 0));                           // roof
+  g.add(box(W, 0.010, D, frame, 0, 0.005, 0));                       // floor
+  for (let i = 0; i < 5; i++)                                        // front grill slats
+    g.add(box(0.006, H - 0.06, 0.005, grill, -W / 2 + 0.022 + i * 0.039, H / 2, -D / 2 + 0.004));
+  for (let i = 0; i < 3; i++)                                        // roof vent slots
+    g.add(box(W - 0.05, 0.004, 0.05, grill, 0, H + 0.004, -D / 2 + 0.08 + i * 0.07));
+  // a thin gold trim line, matching the room
+  g.add(box(0.004, 0.004, D - 0.02, goldMat, -W / 2 - 0.004, H - 0.014, 0));
+
+  // ---- interior (all of it sits behind the glass at +x)
+  g.add(box(0.006, H - 0.09, D - 0.08, board, 0.020, H / 2 + 0.004, 0.01));   // motherboard tray
+  g.add(box(W - 0.05, 0.078, D - 0.04, dark, 0, 0.048, 0));                    // PSU shroud
+  g.add(box(W - 0.06, 0.004, D - 0.06, mat(0x212934, 0.5, 0.4), 0, 0.090, 0));  // shroud deck
+  // CPU cooler: block plus a fan facing the window
+  g.add(box(0.062, 0.105, 0.100, mat(0x2a333f, 0.42, 0.55), -0.004, H * 0.70, -0.035));
+  for (let i = 0; i < 5; i++) g.add(box(0.058, 0.003, 0.098, mat(0x3a4450, 0.35, 0.7), -0.004, H * 0.70 - 0.042 + i * 0.021, -0.035));
+  g.add(makeFan(rgbMats, { r: 0.040, x: 0.034, y: H * 0.70, z: -0.035, face: 'x', intensity: 0.45 }));
+  // memory sticks
+  for (let i = 0; i < 2; i++) {
+    g.add(box(0.012, 0.100, 0.017, mat(0x243040, 0.45, 0.45), 0.030, H * 0.68, 0.042 + i * 0.026));
+    const ramTop = new THREE.MeshStandardMaterial({ color: 0x0a0c10, emissive: 0xff2a6a, emissiveIntensity: 0.75, roughness: 0.4 });
+    g.add(box(0.012, 0.008, 0.017, ramTop, 0.030, H * 0.68 + 0.052, 0.042 + i * 0.026));
+    rgbMats.push(ramTop);
   }
-  // glass side panel facing the room
-  const glass = new THREE.Mesh(new THREE.PlaneGeometry(D - 0.05, H - 0.05),
-    new THREE.MeshPhysicalMaterial({ color: 0x9cc0e4, transparent: true, opacity: 0.06, roughness: 0.05, metalness: 0.0, side: THREE.DoubleSide }));
+  // GPU: shroud, backplate, two fans, edge light bar
+  g.add(box(0.046, 0.052, 0.250, mat(0x232b36, 0.4, 0.5), 0.018, H * 0.38, -0.02));
+  g.add(box(0.006, 0.046, 0.240, mat(0x454d59, 0.32, 0.85), -0.008, H * 0.38, -0.02));
+  for (const z of [-0.095, 0.030]) g.add(makeFan(rgbMats, { r: 0.034, x: 0.042, y: H * 0.38, z, face: 'x', intensity: 0.28 }));
+  const gpuBar = new THREE.MeshStandardMaterial({ color: 0x0a0c10, emissive: 0x2a6bff, emissiveIntensity: 0.7, roughness: 0.35 });
+  g.add(box(0.010, 0.007, 0.245, gpuBar, 0.042, H * 0.38 + 0.028, -0.02));
+  rgbMats.push(gpuBar);
+  // roof light strip inside the case
+  const roofStrip = new THREE.MeshStandardMaterial({ color: 0x0a0c10, emissive: 0xff2a6a, emissiveIntensity: 0.9, roughness: 0.3 });
+  g.add(box(0.006, 0.005, D - 0.12, roofStrip, 0.024, H - 0.018, 0));
+  g.add(box(0.006, 0.004, D - 0.16, roofStrip, 0.030, 0.096, 0));   // glow line along the shroud
+  rgbMats.push(roofStrip);
+  // cable channel down the back corner
+  g.add(box(0.014, 0.30, 0.014, mat(0x101418, 0.7, 0.2), -0.055, 0.22, D / 2 - 0.05));
+
+  // ---- fans: two intake at the front, one exhaust at the rear
+  g.add(makeFan(rgbMats, { r: 0.050, blades: 5, x: 0.0, y: 0.155, z: -D / 2 + 0.030, face: '-z', intensity: 0.5 }));
+  g.add(makeFan(rgbMats, { r: 0.050, blades: 5, x: 0.0, y: 0.325, z: -D / 2 + 0.030, face: '-z', intensity: 0.5 }));
+  g.add(makeFan(rgbMats, { r: 0.046, x: 0.0, y: H * 0.80, z: D / 2 - 0.026, face: '-z', intensity: 0.8 }));
+  // front light bar down the leading edge
+  const frontBar = new THREE.MeshStandardMaterial({ color: 0x0a0c10, emissive: 0xff2a6a, emissiveIntensity: 1.0, roughness: 0.3 });
+  g.add(box(0.008, H - 0.10, 0.010, frontBar, -W / 2 - 0.008, H / 2, -D / 2 + 0.03));
+  rgbMats.push(frontBar);
+
+  // ---- glass side window, with a frame and a reflected streak
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(D - 0.022, H - 0.022),
+    new THREE.MeshPhysicalMaterial({
+      color: 0x8fb6d8, transparent: true, opacity: 0.05, roughness: 0.07, metalness: 0.0,
+      clearcoat: 0.5, clearcoatRoughness: 0.04, side: THREE.DoubleSide, envMapIntensity: 0.9,
+    }));
   glass.rotation.y = Math.PI / 2;
-  glass.position.set(W / 2 + 0.002, H / 2, 0);
+  glass.position.set(W / 2 + 0.004, H / 2, 0);
   g.add(glass);
-  // interior
-  g.add(box(0.01, H - 0.1, D - 0.08, mat(0x0d1014, 0.6, 0.5), 0.02, H / 2, 0, 0.004));
-  const rgbMats0 = [];
-  const rgbMats = rgbMats0;
-  g.add(box(0.006, H - 0.14, D - 0.12, mat(0x05070a, 0.9, 0.2), -0.06, H / 2, 0, 0.002));
-  // front RGB light bar
-  const barMat = new THREE.MeshStandardMaterial({ color: 0x0a0c10, emissive: 0xff2a6a, emissiveIntensity: 1.6, roughness: 0.3 });
-  g.add(box(0.008, H - 0.12, 0.012, barMat, -W / 2 - 0.012, H / 2, D / 2 - 0.03));
-  rgbMats.push(barMat);
-  const fanRing = (y, z, r) => {
-    const m = new THREE.MeshStandardMaterial({ color: 0x120a14, emissive: 0xff2a6a, emissiveIntensity: 1.9, roughness: 0.4 });
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.008, 8, 26), m);
-    ring.rotation.y = Math.PI / 2;
-    ring.position.set(0.06, y, z);
-    g.add(ring);
-    const hub = new THREE.Mesh(new THREE.CircleGeometry(r * 0.42, 20), new THREE.MeshStandardMaterial({ color: 0x0a0c10, roughness: 0.6, metalness: 0.4 }));
-    hub.rotation.y = Math.PI / 2;
-    hub.position.set(0.062, y, z);
-    g.add(hub);
-    rgbMats.push(m);
-  };
-  fanRing(0.35, 0.13, 0.062);
-  fanRing(0.35, -0.03, 0.062);
-  fanRing(0.13, 0.05, 0.05);
-  // gpu bar
-  const gpuMat = new THREE.MeshStandardMaterial({ color: 0x0d0f13, emissive: 0x2a6bff, emissiveIntensity: 0.9, roughness: 0.5, metalness: 0.4 });
-  const gpu = box(0.05, 0.05, D - 0.14, gpuMat, 0.02, 0.235, -0.02, 0.006);
-  g.add(gpu);
-  rgbMats.push(gpuMat);
-  // light spill
-  const glow = new THREE.PointLight(0xff2a6a, 0.16, 1.3, 2);
-  glow.position.set(0.03, H * 0.45, 0);
+  const frameBar = (w, h, d, y, z) => g.add(box(w, h, d, frame, W / 2 + 0.003, y, z));
+  frameBar(0.008, 0.012, D, 0.006, 0);
+  frameBar(0.008, 0.012, D, H - 0.006, 0);
+  frameBar(0.008, H, 0.012, H / 2, D / 2 - 0.006);
+  frameBar(0.008, H, 0.012, H / 2, -D / 2 + 0.006);
+  const streak = new THREE.Mesh(new THREE.PlaneGeometry(D - 0.06, H - 0.06),
+    new THREE.MeshBasicMaterial({ map: streakTex, transparent: true, opacity: 0.05, blending: THREE.AdditiveBlending, depthWrite: false }));
+  streak.rotation.y = Math.PI / 2;
+  streak.position.set(W / 2 + 0.008, H / 2, 0);
+  g.add(streak);
+
+  // ---- light: one lamp inside the case that spills out, plus a soft pool on the desk
+  const glow = new THREE.PointLight(0xff2a6a, 0.45, 1.1, 2);
+  glow.position.set(0.015, H * 0.50, 0);
   g.add(glow);
+  const poolMat = new THREE.MeshBasicMaterial({ map: spillTex, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, color: 0xff2a6a });
+  const pool = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.62), poolMat);
+  pool.rotation.x = -Math.PI / 2;
+  pool.position.set(0.20, 0.004, 0);
+  g.add(pool);
+  spillMats.push(poolMat);
+
   g.scale.setScalar(scale);
-  g.userData.rgb = { mats: rgbMats, light: glow, phase };
+  g.userData.rgb = { mats: rgbMats, spill: spillMats, light: glow, phase };
   towers.push(g.userData.rgb);
   return g;
 }
@@ -619,9 +715,9 @@ for (const wkr of WORKERS) {
   chair.rotation.y = Math.PI;
   scene.add(chair);
 
-  const tower = makeTower(1.15, (wkr.x + 4.2) / 8.4);
-  tower.position.set(wkr.x + 1.12, 0, DESK_Z + 0.66);
-  tower.rotation.y = -0.62;
+  const tower = makeTower(0.82, (wkr.x + 4.2) / 8.4);
+  tower.position.set(wkr.x + 0.94, 0.775, DESK_Z - 0.10);   // on the desk top, beside the monitor
+  tower.rotation.y = -Math.PI / 2 + 0.16;                   // glass side toward the room
   scene.add(tower);
 
   charSpecs.push({ x: wkr.x, y: 0, z: CHAR_Z, faceY: Math.PI, model: wkr.model, name: wkr.name, kind: 'worker' });
@@ -700,9 +796,9 @@ const supChair = makeChair();
 supChair.position.set(0, PLAT.h, SUP_Z);
 scene.add(supChair);
 
-const novaTower = makeTower(1.35, 0.5);
-novaTower.position.set(2.35, PLAT.h, SUP_Z + 1.0);
-novaTower.rotation.y = -0.25;
+const novaTower = makeTower(1.0, 0.5);
+novaTower.position.set(1.30, PLAT.h + 0.805, SUP_Z + 1.34);  // on her desk, right of the screens
+novaTower.rotation.y = -Math.PI / 2 + 0.30;
 scene.add(novaTower);
 
 charSpecs.push({ x: 0, y: PLAT.h, z: SUP_Z, faceY: 0, model: 'q_Suit', name: 'NOVA', kind: 'super' });
@@ -1003,6 +1099,7 @@ function applyDay(t) {
     const h = (rgbPhase + tw.phase) % 1;
     const c = new THREE.Color().setHSL(h, 0.95, 0.55);
     for (const m of tw.mats) m.emissive.copy(c);
+    if (tw.spill) for (const m of tw.spill) m.color.copy(c);
     tw.light.color.copy(c);
   }
   // the city windows glow only at night
@@ -1037,7 +1134,7 @@ const RIGS = {
   reverse: { pos: [0.1, 1.55, -2.95], target: [0.0, 1.05, 2.4], fov: 48 },
   top: { pos: [0.2, 5.0, 6.0], target: [0, 0.7, -1.6], fov: 50 },
   wideB: { pos: [7.15, 1.66, 5.05], target: [-1.45, 0.98, -1.55], fov: 47 },
-  tower: { pos: [2.25, 0.82, 2.95], target: [1.10, 0.32, 1.92], fov: 40 },
+  tower: { pos: [1.98, 1.20, 2.34], target: [0.94, 0.95, 1.20], fov: 34 },
   wideC: { pos: [-7.2, 1.9, 5.4], target: [1.4, 1.05, -1.9], fov: 48 },
   wideD: { pos: [3.4, 1.85, 6.05], target: [-0.6, 1.10, -2.2], fov: 52 },
 };
