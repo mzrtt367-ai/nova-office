@@ -93,8 +93,9 @@
     #topbtns { right:10px; }
   }
 </style>
+<link rel="icon" href="assets/logo-mark-1024.png">
 <script type="importmap">
-{"imports":{"three":"https://unpkg.com/three@0.187.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.187.0/examples/jsm/"}}
+{"imports":{"three":"./vendor/three/build/three.module.js","three/addons/":"./vendor/three/examples/jsm/"}}
 </script>
 </head>
 <body>
@@ -142,9 +143,9 @@
     show('The office could not finish loading.', 'Reload the page, or open the link in Chrome or Safari.', true);
   });
   setTimeout(function () {
-    if (window.__READY !== true) show('The office has not drawn its first frame after 8 seconds.',
+    if (window.__READY !== true) show('The office has not drawn its first frame after 20 seconds.',
       'That is usually a slow connection or a messaging app browser. Reload, or open the link in Chrome or Safari.');
-  }, 8000);
+  }, 20000);
 })();
 </script>
 <div id="brand" class="hud"><img id="bmark" src="assets/logo-mark-1024.png" alt="">NOVA <b>OFFICE</b></div>
