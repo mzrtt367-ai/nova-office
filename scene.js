@@ -7,7 +7,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { seatPose, supervisorPose, boneExtents } from './charpose.js';
+import { seatPose, supervisorPose, standPose, boneExtents } from './charpose.js';
 
 const params = new URLSearchParams(location.search);
 const ANGLE = params.get('angle') || 'wide';
@@ -1189,6 +1189,8 @@ for (const wkr of WORKERS) OBST.push({ x: wkr.x, z: DESK_Z, hx: 1.175, hz: 0.575
 OBST.push({ x: 0, z: SUP_Z + 0.9, hx: 1.65, hz: 0.625, top: PLAT.h + 0.81 });
 OBST.push({ x: 0, z: PLAT.z, hx: PLAT.w / 2, hz: PLAT.d / 2, top: PLAT.h, solid: true });
 
+const THIRD = { dist: 3.6, pitch: 0.18 };
+
 const LIM = {
   x: ROOM.w / 2 - 0.6, z: ROOM.d / 2 - 0.6,
   yMin: 0.5, yMax: ROOM.h - 0.35,
@@ -1202,7 +1204,7 @@ const cam = {
   tgt: new THREE.Vector3(), cTgt: new THREE.Vector3(),
   th: 0, ph: 0, ds: 0, cTh: 0, cPh: 0, cDs: 0,
   fov: 55, cFov: 55,
-  walk: { p: new THREE.Vector3(0, LIM.eye, 4.6), yaw: 0, pitch: 0, cYaw: 0, cPitch: 0 },
+  walk: { p: new THREE.Vector3(0, 0, 3.4), yaw: 0, pitch: 0.18, dist: 3.6, cYaw: 0, cPitch: 0.18, cDist: 3.6, heroYaw: Math.PI, orbitHold: 0, follow: true },
   keys: Object.create(null),
   stick: { x: 0, y: 0 },
 };
@@ -1245,18 +1247,17 @@ function setView(name, snap) {
 }
 
 function enterWalk(fromView) {
-  const start = new THREE.Vector3();
-  if (fromView) start.set(...(RIGS[fromView] || RIGS.wide).pos); else start.copy(camera.position);
-  start.y = LIM.eye;
-  start.x = Math.max(-LIM.x + 0.4, Math.min(LIM.x - 0.4, start.x));
-  start.z = Math.max(-LIM.z + 0.4, Math.min(LIM.z - 0.4, start.z));
-  const o = insideObstacle(start.x, start.z, LIM.eye, 0.35);
-  if (o) start.z = o.z + (o.z > 0 ? -(o.hz + 0.7) : (o.hz + 0.7));
-  const dir = new THREE.Vector3(...(RIGS.wide.target)).sub(new THREE.Vector3(...RIGS.wide.pos));
-  cam.walk.p.copy(start);
-  cam.walk.yaw = Math.atan2(-dir.x, -dir.z);
-  cam.walk.pitch = -0.05;
-  cam.walk.cYaw = cam.walk.yaw; cam.walk.cPitch = cam.walk.pitch;
+  // third person: the manager stands in the room, the camera sits behind and above them
+  const H = window.__HERO;
+  const p = H ? H.pos() : null;
+  if (p) { p.set(0, p.y, 3.4); H.rig.yaw = Math.PI; H.rig.speed = 0; }
+  cam.walk.p.set(0, 0, 3.4);
+  cam.walk.heroYaw = Math.PI;
+  cam.walk.yaw = cam.walk.heroYaw - Math.PI;
+  cam.walk.pitch = THIRD.pitch;
+  cam.walk.dist = THIRD.dist;
+  cam.walk.cYaw = cam.walk.yaw; cam.walk.cPitch = cam.walk.pitch; cam.walk.cDist = THIRD.dist;
+  cam.walk.orbitHold = 0;
   cam.mode = 'walk';
   window.__CAM_STATE = { mode: 'walk' };
   if (window.__camHud) window.__camHud();
@@ -1267,7 +1268,7 @@ function toggleWalk() {
   else { window.__CAM_LAST_VIEW = (window.__CAM_STATE && window.__CAM_STATE.view) || 'wide'; enterWalk(window.__CAM_LAST_VIEW); }
 }
 
-window.__CAM = { setView, toggleWalk, setStick: (x, y) => { cam.stick.x = x; cam.stick.y = y; }, mode: () => cam.mode, state: () => ({ x: cam.walk.p.x, y: cam.walk.p.y, z: cam.walk.p.z, yaw: cam.walk.yaw, pitch: cam.walk.pitch, mode: cam.mode }) };
+window.__CAM = { setView, toggleWalk, setStick: (x, y) => { cam.stick.x = x; cam.stick.y = y; }, mode: () => cam.mode, setFollow: (v) => { cam.walk.follow = !!v; return cam.walk.follow; }, follow: () => cam.walk.follow, hero: () => (window.__HERO ? { x: +window.__HERO.pos().x.toFixed(2), z: +window.__HERO.pos().z.toFixed(2), yaw: +window.__HERO.rig.yaw.toFixed(2), speed: +window.__HERO.rig.speed.toFixed(2) } : null), state: () => ({ x: cam.walk.p.x, y: cam.walk.p.y, z: cam.walk.p.z, yaw: cam.walk.yaw, pitch: cam.walk.pitch, mode: cam.mode }) };
 
 // ---- input
 const canvasEl = renderer.domElement;
@@ -1323,8 +1324,10 @@ canvasEl.addEventListener('pointermove', e => {
       cam.ph = Math.max(LIM.phiMin, Math.min(LIM.phiMax, cam.ph - dy * 0.0045));
     }
   } else {
-    cam.walk.yaw -= dx * 0.0045;
-    cam.walk.pitch = Math.max(-1.1, Math.min(1.0, cam.walk.pitch - dy * 0.0038));
+    // third person: dragging orbits the camera around the manager, the body stays put
+    cam.walk.yaw -= dx * 0.0050;
+    cam.walk.pitch = Math.max(-0.20, Math.min(1.05, cam.walk.pitch + dy * 0.0040));
+    cam.walk.orbitHold = 2.5;
   }
 });
 
@@ -1339,7 +1342,8 @@ canvasEl.addEventListener('pointercancel', endPtr);
 canvasEl.addEventListener('wheel', e => {
   e.preventDefault();
   const k = Math.exp(Math.max(-1, Math.min(1, e.deltaY / 500)));
-  cam.ds = Math.max(LIM.distMin, Math.min(LIM.distMax, cam.ds * k));
+  if (cam.mode === 'walk') cam.walk.dist = Math.max(1.6, Math.min(8, cam.walk.dist * k));
+  else cam.ds = Math.max(LIM.distMin, Math.min(LIM.distMax, cam.ds * k));
 }, { passive: false });
 
 addEventListener('keydown', e => {
@@ -1356,16 +1360,40 @@ function walkStep(dt) {
   f += -cam.stick.y; r += cam.stick.x;
   const len = Math.hypot(f, r);
   if (len > 1) { f /= len; r /= len; }
-  const speed = 2.3 * dt;
+  const run = (k['shift'] ? 1.65 : 1);
+  const step = 2.3 * run * dt * Math.min(1, len || 0);
   const sin = Math.sin(cam.walk.cYaw), cos = Math.cos(cam.walk.cYaw);
-  const dx = (-sin * f + cos * r) * speed;
-  const dz = (-cos * f - sin * r) * speed;
+  const dx = (-sin * f + cos * r) * step;
+  const dz = (-cos * f - sin * r) * step;
   const p = cam.walk.p;
   const pad = 0.34;
+  let moved = false;
   const nx = p.x + dx;
-  if (Math.abs(nx) < LIM.x && !insideObstacle(nx, p.z, LIM.eye, pad)) p.x = nx;
+  if (Math.abs(nx) < LIM.x && !insideObstacle(nx, p.z, 1.0, pad)) { p.x = nx; moved = moved || Math.abs(dx) > 1e-5; }
   const nz = p.z + dz;
-  if (Math.abs(nz) < LIM.z && !insideObstacle(p.x, nz, LIM.eye, pad)) p.z = nz;
+  if (Math.abs(nz) < LIM.z && !insideObstacle(p.x, nz, 1.0, pad)) { p.z = nz; moved = moved || Math.abs(dz) > 1e-5; }
+  // heading: the body turns toward the direction it is travelling
+  const spd = Math.hypot(dx, dz) / Math.max(1e-4, dt);
+  const H = window.__HERO;
+  if (H) {
+    H.pos().x = p.x; H.pos().z = p.z;
+    if (moved && len > 0.05) {
+      const want = Math.atan2(dx, dz);
+      let d = want - H.rig.yaw;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      H.rig.yaw += d * (1 - Math.exp(-12 * dt));
+    }
+    H.rig.speed = moved ? spd : 0;
+    // camera falls in behind while walking, unless he has just swung it himself
+    if (moved && cam.walk.orbitHold <= 0 && cam.walk.follow) {
+      let target = H.rig.yaw - Math.PI;
+      let d = target - cam.walk.yaw;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      cam.walk.yaw += d * (1 - Math.exp(-1.6 * dt));
+    }
+  }
 }
 
 function camUpdate(dt) {
@@ -1387,18 +1415,26 @@ function camUpdate(dt) {
     camera.lookAt(cam.cTgt);
     if (Math.abs(camera.fov - cam.cFov) > 0.01) { camera.fov = cam.cFov; camera.updateProjectionMatrix(); }
   } else {
+    if (cam.walk.orbitHold > 0) cam.walk.orbitHold -= dt;
     walkStep(dt);
+    heroStep(dt);
     const kk = 1 - Math.exp(-14 * Math.min(0.1, dt));
     cam.walk.cYaw += (cam.walk.yaw - cam.walk.cYaw) * kk;
     cam.walk.cPitch += (cam.walk.pitch - cam.walk.cPitch) * kk;
-    camera.position.copy(cam.walk.p);
-    const cp = Math.cos(cam.walk.cPitch);
-    camera.lookAt(new THREE.Vector3(
-      cam.walk.p.x - Math.sin(cam.walk.cYaw) * cp,
-      cam.walk.p.y + Math.sin(cam.walk.cPitch),
-      cam.walk.p.z - Math.cos(cam.walk.cYaw) * cp
-    ));
-    if (Math.abs(camera.fov - 62) > 0.01) { camera.fov = 62; camera.updateProjectionMatrix(); }
+    cam.walk.cDist += (cam.walk.dist - cam.walk.cDist) * kk;
+    const tgt = new THREE.Vector3(cam.walk.p.x, 1.22, cam.walk.p.z);
+    const cp = Math.cos(cam.walk.cPitch), sp = Math.sin(cam.walk.cPitch);
+    const pos = new THREE.Vector3(
+      tgt.x + Math.sin(cam.walk.cYaw) * cp * cam.walk.cDist,
+      tgt.y + sp * cam.walk.cDist,
+      tgt.z + Math.cos(cam.walk.cYaw) * cp * cam.walk.cDist
+    );
+    pos.x = Math.max(-LIM.x, Math.min(LIM.x, pos.x));
+    pos.z = Math.max(-LIM.z, Math.min(LIM.z, pos.z));
+    pos.y = Math.max(0.75, Math.min(LIM.yMax, pos.y));
+    camera.position.copy(pos);
+    camera.lookAt(tgt);
+    if (Math.abs(camera.fov - 58) > 0.01) { camera.fov = 58; camera.updateProjectionMatrix(); }
   }
 }
 
@@ -1461,12 +1497,66 @@ function registerDesk(name, x, z, w, d) {
   window.__OFFICE.pickables.push(hit);
 }
 
+
+// ---------------------------------------------------------------- the manager (third person body)
+// A generic suited figure, not a likeness. The camera block owns where it stands and which way
+// it faces; this block owns the body and its walk cycle, which only runs while it is moving.
+let heroRig = null;
+async function makeHero() {
+  const gltf = await load('models/q_Suit.glb');
+  const root = gltf.scene;
+  root.traverse(o => {
+    if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
+      if (o.material) o.material.envMapIntensity = 0.5; }
+  });
+  root.updateMatrixWorld(true);
+  const b0 = new THREE.Box3().setFromObject(root);
+  root.scale.multiplyScalar(1.80 / (b0.max.y - b0.min.y));
+  const b = standPose(root);
+  const ext = boneExtents(root);
+  const feetMin = Math.min(...ext.feet.map(v => v.y));
+  const groundY = feetMin - 0.045;
+  const group = new THREE.Group();
+  group.add(root);
+  group.position.set(0, -groundY, 3.4);
+  group.rotation.y = Math.PI;
+  scene.add(group);
+  const SW = ['upperlegl', 'upperlegr', 'lowerlegl', 'lowerlegr', 'upperarml', 'upperarmr',
+    'lowerarml', 'lowerarmr', 'abdomen', 'chest', 'head'];
+  const base = {};
+  for (const n of SW) if (b[n]) base[n] = b[n].rotation.clone();
+  heroRig = { group, root, b, base, baseY: -groundY, phase: 0, moving: 0, yaw: Math.PI, speed: 0 };
+  window.__HERO = { group, rig: heroRig, pos: () => group.position, yaw: () => heroRig.yaw };
+}
+
+function heroStep(dt) {
+  const r = heroRig; if (!r) return;
+  const b = r.b, base = r.base;
+  r.moving += (r.speed > 0.05 ? 1 : 0) - r.moving;
+  const amp = Math.max(0, Math.min(1, r.moving));
+  if (amp > 0.02) r.phase += dt * 8.0 * Math.max(0.45, Math.min(1.3, r.speed / 2.3));
+  const s = Math.sin(r.phase), c = Math.cos(r.phase);
+  const put = (n, k) => { if (b[n] && base[n]) b[n].rotation.x = base[n].x + k; };
+  put('upperlegl', s * 0.62 * amp);
+  put('upperlegr', -s * 0.62 * amp);
+  put('lowerlegl', Math.max(0, -s) * 0.90 * amp);
+  put('lowerlegr', Math.max(0, s) * 0.90 * amp);
+  put('upperarml', -s * 0.42 * amp);
+  put('upperarmr', s * 0.42 * amp);
+  put('lowerarml', -0.10 * amp - Math.max(0, -s) * 0.25 * amp);
+  put('lowerarmr', -0.10 * amp - Math.max(0, s) * 0.25 * amp);
+  put('abdomen', 0.05 * amp + Math.sin(r.phase * 2) * 0.012);
+  r.group.position.y = r.baseY + Math.abs(c) * 0.030 * amp;
+  r.group.rotation.y = r.yaw;
+}
+
 // ---------------------------------------------------------------- run
 (async () => {
   for (const spec of charSpecs) {
     try { await placeCharacter(spec); }
     catch (e) { INFO.errors.push(`${spec.model}: ${e.message}`); }
   }
+  try { await makeHero(); } catch (e) { INFO.errors.push('hero: ' + e.message); }
   registerDesk('gemini', WORKERS[0].x, DESK_Z + 0.4, 2.6, 2.0);
   registerDesk('grok', WORKERS[1].x, DESK_Z + 0.4, 2.6, 2.0);
   registerDesk('openrouter', WORKERS[2].x, DESK_Z + 0.4, 2.6, 2.0);
