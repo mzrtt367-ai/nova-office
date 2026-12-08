@@ -106,34 +106,40 @@
 </div>
 <script>
 (function () {
-  var shown = false;
-  function show(msg, hint) {
+  var shown = false, hard = false;
+  function show(msg, hint, isHard) {
     if (shown) return;
     shown = true;
+    hard = !!isHard;
     try {
       document.getElementById('fatalMsg').textContent = msg;
       if (hint) document.getElementById('fatalHint').textContent = hint;
       document.getElementById('fatal').hidden = false;
     } catch (e) {}
   }
-  window.__fatal = show;
+  window.__fatal = function (msg, hint) { show(msg, hint, true); };
+  window.__fatalHide = function () {
+    if (hard) return;
+    shown = false;
+    document.getElementById('fatal').hidden = true;
+  };
   var btn = document.getElementById('fatalReload');
   if (btn) btn.onclick = function () { location.reload(); };
   try {
     var c = document.createElement('canvas');
     var gl = c.getContext('webgl2') || c.getContext('webgl') || c.getContext('experimental-webgl');
     if (!gl) show('This browser cannot show 3D graphics: WebGL is turned off or not supported here.',
-      'Open the link in Chrome or Safari, and make sure hardware acceleration is on.');
+      'Open the link in Chrome or Safari, and make sure hardware acceleration is on.', true);
   } catch (e) {
     show('This browser cannot show 3D graphics: WebGL failed to start.',
-      'Messaging apps often open links in their own stripped-down browser. Open the link in Chrome or Safari instead.');
+      'Messaging apps often open links in their own stripped-down browser. Open the link in Chrome or Safari instead.', true);
   }
   window.addEventListener('error', function (ev) {
     if (ev && ev.message) show('The office stopped while loading: ' + ev.message,
-      'Reload the page. If it keeps happening, send us the line above.');
+      'Reload the page. If it keeps happening, send us the line above.', true);
   });
   window.addEventListener('unhandledrejection', function () {
-    show('The office could not finish loading.', 'Reload the page, or open the link in Chrome or Safari.');
+    show('The office could not finish loading.', 'Reload the page, or open the link in Chrome or Safari.', true);
   });
   setTimeout(function () {
     if (window.__READY !== true) show('The office has not drawn its first frame after 8 seconds.',
