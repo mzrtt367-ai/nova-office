@@ -28,10 +28,12 @@ const COL = {
 };
 
 // ---------------------------------------------------------------- renderer
-const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
-renderer.setPixelRatio(1);
+const SMALL = Math.min(window.innerWidth, window.innerHeight) < 640 ||
+  /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+const renderer = new THREE.WebGLRenderer({ antialias: !SMALL, preserveDrawingBuffer: true });
+renderer.setPixelRatio(SMALL ? Math.min(window.devicePixelRatio || 1, 1.25) : 1);
 renderer.setSize(WIDTH, HEIGHT);
-renderer.shadowMap.enabled = true;
+renderer.shadowMap.enabled = !SMALL;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
@@ -639,39 +641,16 @@ scene.add(supPlaque);
 
 // ---- wall sign behind Nova: NOVA OFFICE wordmark, lit, with a slow light sweep
 const SIGN_TEXT = BRAND;                            // <- wordmark lives in BRAND at the top
-const signCanvas = document.createElement('canvas');
-signCanvas.width = 2048; signCanvas.height = 384;
-const signCtx = signCanvas.getContext('2d');
-function paintSign(markImg) {
-  const w = signCanvas.width, h = signCanvas.height;
-  signCtx.clearRect(0, 0, w, h);
-  let textX = w / 2, avail = w;
-  if (markImg) {
-    const mh = h * 0.88;
-    const mw = mh * (markImg.width / markImg.height);
-    signCtx.drawImage(markImg, 56, (h - mh) / 2, mw, mh);
-    avail = w - (56 + mw);
-    textX = 56 + mw + avail / 2;
-  }
-  signCtx.font = '700 150px ' + MONO;
-  signCtx.textAlign = 'center'; signCtx.textBaseline = 'middle';
-  if ('letterSpacing' in signCtx) signCtx.letterSpacing = '24px';
-  signCtx.shadowColor = 'rgba(255,176,92,0.9)'; signCtx.shadowBlur = 42;
-  signCtx.fillStyle = '#F1F4F8';
-  signCtx.fillText(BRAND, textX, h / 2);
-  signCtx.shadowBlur = 0;
-  signCtx.fillStyle = '#FFB05C';
-  signCtx.fillText(BRAND, textX, h / 2);
-}
-paintSign(null);
-const signTex = new THREE.CanvasTexture(signCanvas);
-signTex.colorSpace = THREE.SRGBColorSpace;
-const signMarkImg = new Image();
-signMarkImg.onload = () => { paintSign(signMarkImg); signTex.needsUpdate = true; };
-signMarkImg.src = 'assets/logo-mark-1024.png';
-const signMat = new THREE.MeshBasicMaterial({ map: signTex, transparent: true, depthWrite: false });
-const signMesh = new THREE.Mesh(new THREE.PlaneGeometry(5.4, 1.00), signMat);
-signMesh.position.set(0, 2.62, -5.965);
+// the wall carries the lockup exactly as designed: mark large, wordmark beneath
+const signMat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false });
+const signTex = new THREE.TextureLoader().load('assets/logo-lockup-2048.png', t => {
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  signMat.map = t;
+  signMat.needsUpdate = true;
+});
+const signMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.80, 2.28), signMat);
+signMesh.position.set(0, 2.36, -5.965);
 scene.add(signMesh);
 const signLight = new THREE.PointLight(0xffd98a, 1.5, 7.5, 2);
 signLight.position.set(0, 2.55, -5.35);
@@ -685,11 +664,11 @@ const sweepTex = canvasTexture(512, 64, (ctx, w, h) => {
   ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
 });
 const sweepMat = new THREE.MeshBasicMaterial({ map: sweepTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.32 });
-const sweepMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 1.00), sweepMat);
-sweepMesh.position.set(0, 2.62, -5.955);
+const sweepMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 2.28), sweepMat);
+sweepMesh.position.set(0, 2.36, -5.955);
 scene.add(sweepMesh);
 function animSign(ts) {
-  sweepMesh.position.x = -3.6 + ((ts * 0.45) % 7.2);      // one pass every ~12 s
+  sweepMesh.position.x = -1.6 + ((ts * 0.32) % 3.2);      // one pass every ~12 s
 }
 
 const supChair = makeChair();
@@ -989,7 +968,7 @@ function applyDay(t) {
   const cf = ceilingFactor;
   for (const c of ceilLights) c.light.intensity = c.base * prac * cf;
   signLight.intensity = 0.55 + 1.15 * prac;
-  signMat.opacity = 0.82 + 0.18 * prac;
+  signMat.opacity = 0.86 + 0.14 * prac;
   for (const g of ceilGlows) g.mat.color.copy(g.base).multiplyScalar((0.10 + 0.90 * cf) * (0.45 + 0.55 * prac));
   winLight.intensity = mix(a.win, b.win);
   winLight.color.copy(_cA.set(a.winCol).lerp(_cB.set(b.winCol), k));
@@ -1029,6 +1008,7 @@ const RIGS = {
   supervisor: { pos: [1.30, 2.30, -2.40], target: [-0.15, 1.56, -4.95], fov: 42 },
   novaback: { pos: [1.55, 2.30, -5.55], target: [0.0, 1.30, -3.80], fov: 50 },
   wall: { pos: [0.0, 1.75, -0.60], target: [0.0, 2.35, -6.0], fov: 46 },
+  sign: { pos: [0.0, 2.36, -2.35], target: [0.0, 2.36, -6.0], fov: 40 },
   reverse: { pos: [0.1, 1.55, -2.95], target: [0.0, 1.05, 2.4], fov: 48 },
   top: { pos: [0.2, 5.0, 6.0], target: [0, 0.7, -1.6], fov: 50 },
   wideB: { pos: [7.15, 1.66, 5.05], target: [-1.45, 0.98, -1.55], fov: 47 },
@@ -1037,7 +1017,7 @@ const RIGS = {
   wideD: { pos: [3.4, 1.85, 6.05], target: [-0.6, 1.10, -2.2], fov: 52 },
 };
 const rig = RIGS[ANGLE] || RIGS.wide;
-camera.fov = rig.fov;
+camera.fov = rig.fov;   // portrait: keep the framing the room was designed for
 camera.position.set(...rig.pos);
 camera.lookAt(new THREE.Vector3(...rig.target));
 camera.updateProjectionMatrix();
@@ -1045,7 +1025,7 @@ camera.updateProjectionMatrix();
 // ---------------------------------------------------------------- post
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-composer.addPass(new UnrealBloomPass(new THREE.Vector2(WIDTH, HEIGHT), 0.22, 0.45, 0.95));
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(WIDTH, HEIGHT), SMALL ? 0.13 : 0.22, 0.45, 0.95));
 composer.addPass(new OutputPass());
 
 // ---------------------------------------------------------------- app hooks
@@ -1097,6 +1077,12 @@ function registerDesk(name, x, z, w, d) {
   registerDesk('grok', WORKERS[1].x, DESK_Z + 0.4, 2.6, 2.0);
   registerDesk('openrouter', WORKERS[2].x, DESK_Z + 0.4, 2.6, 2.0);
   registerDesk('nova', 0, SUP_Z + 1.0, 4.0, 2.6);
+  if (SMALL) {
+    // phone budget: keep the key, the window and one ceiling trough, drop the rest
+    for (const p of practicals.slice(2)) scene.remove(p.light);
+    for (const c of ceilLights.slice(1)) scene.remove(c.light);
+    for (const tw of towers) if (tw.light) scene.remove(tw.light);
+  }
   renderer.compile(scene, camera);
   if (params.get('anim') !== null) animOffice(parseFloat(params.get('anim')) || 0);
   composer.render();
