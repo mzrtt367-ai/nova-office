@@ -178,6 +178,8 @@ function tickLabels() {
     const sx = (p.x * 0.5 + 0.5) * innerWidth;
     const sy = (-p.y * 0.5 + 0.5) * innerHeight;
     const op = p.z > 1 ? 0 : Math.max(0.10, Math.min(0.82, 0.95 - dist / 24));
+    const fs = Math.max(7, Math.min(11, 13.5 - dist * 0.42));   // a small tag at any distance
+    el.style.fontSize = fs.toFixed(1) + 'px';
     el.style.opacity = op.toFixed(3);
     el.style.transform = 'translate(-50%,-100%) translate(' + sx.toFixed(1) + 'px,' + sy.toFixed(1) + 'px)';
   }
