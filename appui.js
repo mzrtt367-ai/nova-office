@@ -1,0 +1,352 @@
+// Nova Office - browser app shell around the three.js room.
+// Keys live in localStorage only and go straight to the provider from this page.
+
+const PROVIDERS = {
+  gemini: {
+    label: 'GEMINI', color: '#6f9dff',
+    model: 'gemini-3-flash-preview',
+    async call(key, messages, system) {
+      const body = {
+        contents: messages.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
+      };
+      if (system) body.systemInstruction = { parts: [{ text: system }] };
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${this.model}:generateContent?key=${encodeURIComponent(key)}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+      if (!r.ok) throw new Error(`Gemini ${r.status}: ${(await r.text()).slice(0, 300)}`);
+      const j = await r.json();
+      return (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();
+    },
+  },
+  grok: {
+    label: 'GROK', color: '#dfe4ec',
+    model: 'grok-2-latest',
+    url: 'https://api.x.ai/v1/chat/completions',
+    async call(key, messages, system) { return openaiStyle(this.url, key, this.model, messages, system); },
+  },
+  openrouter: {
+    label: 'OPENROUTER', color: '#a98bff',
+    model: 'openai/gpt-4o-mini',
+    url: 'https://openrouter.ai/api/v1/chat/completions',
+    async call(key, messages, system) { return openaiStyle(this.url, key, this.model, messages, system); },
+  },
+};
+
+async function openaiStyle(url, key, model, messages, system) {
+  const msgs = system ? [{ role: 'system', content: system }, ...messages] : messages;
+  const r = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+    body: JSON.stringify({ model, messages: msgs }),
+  });
+  if (!r.ok) throw new Error(`${r.status}: ${(await r.text()).slice(0, 300)}`);
+  const j = await r.json();
+  return (j.choices?.[0]?.message?.content || '').trim();
+}
+
+const SUPERVISOR_PROMPT = `You are Nova, the supervisor of a small AI office. Three workers sit at desks: gemini, grok, openrouter.
+Your job: split the user's task into at most three concrete assignments, one per worker, and reply with JSON only:
+{"assignments":[{"to":"gemini","task":"..."}],"merge":"one sentence on how the pieces fit together"}
+No prose outside the JSON. If the task only needs one worker, return one assignment.`;
+
+const SUPERVISOR_MERGE = `You are Nova. You will receive the user's original task and the workers' replies. Merge them into one clean, final answer for the user. Do not mention that you are a model. Do not repeat the workers' raw text; produce the finished result.`;
+
+const S = {
+  target: 'all',
+  keys: JSON.parse(localStorage.getItem('nova.keys') || '{}'),
+  log: JSON.parse(localStorage.getItem('nova.log') || '[]'),
+  files: JSON.parse(localStorage.getItem('nova.files') || '[]'),
+  ceiling: Number(localStorage.getItem('nova.ceiling') ?? 1),
+  history: { gemini: [], grok: [], openrouter: [], nova: [] },
+};
+
+const $ = s => document.querySelector(s);
+const msgsEl = () => $('#msgs');
+
+function applyCeiling(v) {
+  const f = Math.min(1, Math.max(0, v));
+  S.ceiling = f;
+  localStorage.setItem('nova.ceiling', String(f));
+  const on = f > 0.02;
+  $('#btnCeil').textContent = on ? 'ON' : 'OFF';
+  $('#btnCeil').classList.toggle('gold', on);
+  $('#ceilRange').value = String(Math.round(f * 100));
+  if (window.__OFFICE && window.__OFFICE.setCeiling) window.__OFFICE.setCeiling(f);
+}
+function pushCeiling() {
+  if (window.__OFFICE && window.__OFFICE.setCeiling) { window.__OFFICE.setCeiling(S.ceiling); return true; }
+  return false;
+}
+function saveKeys() { localStorage.setItem('nova.keys', JSON.stringify(S.keys)); }
+function saveLog() { localStorage.setItem('nova.log', JSON.stringify(S.log.slice(-200))); }
+function saveFiles() { localStorage.setItem('nova.files', JSON.stringify(S.files.slice(-60))); }
+
+function addMsg(who, text, opts = {}) {
+  const chat = $('#chat');
+  chat.classList.add('open');
+  const p = PROVIDERS[who];
+  const div = document.createElement('div');
+  div.className = 'msg' + (opts.err ? ' err' : '');
+  const color = p ? p.color : '#e8c25c';
+  div.innerHTML = `<div class="who" style="color:${color}">${(p ? p.label : who.toUpperCase())}${opts.note ? ' · ' + opts.note : ''}</div><div class="body"></div>`;
+  div.querySelector('.body').textContent = text;
+  msgsEl().appendChild(div);
+  msgsEl().scrollTop = msgsEl().scrollHeight;
+  S.log.push({ who, text, at: Date.now(), note: opts.note || '' });
+  saveLog();
+  if (!opts.err) harvestFiles(who, text);
+}
+
+function harvestFiles(who, text) {
+  const re = /```(\w+)?\n([\s\S]*?)```/g;
+  let m, n = 0;
+  while ((m = re.exec(text))) {
+    n++;
+    const ext = m[1] || 'txt';
+    const name = `${who}-${Date.now()}-${n}.${ext === 'html' ? 'html' : ext}`;
+    S.files.push({ name, content: m[2], at: Date.now(), from: who });
+  }
+  if (n) { saveFiles(); renderFiles(); }
+}
+
+function renderFiles() {
+  const el = $('#fileList');
+  el.innerHTML = S.files.length ? '' : '<div class="note">Nothing yet. Ask a desk to write something.</div>';
+  S.files.slice().reverse().forEach((f, i) => {
+    const row = document.createElement('div');
+    row.className = 'file';
+    const blob = new Blob([f.content], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    row.innerHTML = `<span>${f.name}</span>`;
+    const a = document.createElement('a');
+    a.href = url; a.download = f.name; a.textContent = 'Download';
+    row.appendChild(a);
+    el.appendChild(row);
+  });
+}
+
+function setTarget(t) {
+  S.target = t;
+  document.querySelectorAll('.tgt').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+  $('#chatTitle').textContent = t === 'all' ? 'EVERYONE' : t.toUpperCase();
+}
+
+function providerKey(id) { return S.keys[id] || ''; }
+
+// ---- floating desk labels: name + live state, projected from the 3D anchor
+const LABELS = ['gemini', 'grok', 'openrouter', 'nova'];
+const labelEls = {};
+function deskBaseState(id) {
+  const key = id === 'nova' ? providerKey(S.keys.supervisor || 'gemini') : providerKey(id);
+  return key ? 'online' : 'offline';
+}
+function buildLabels() {
+  for (const id of LABELS) {
+    const el = document.createElement('div');
+    const st = deskBaseState(id);
+    el.className = 'lab';
+    el.dataset.s = st;
+    el.innerHTML = '<i></i><b>' + id.toUpperCase() + '</b><u>' + st + '</u>';
+    document.body.appendChild(el);
+    labelEls[id] = el;
+  }
+}
+function setDeskState(id, st) {
+  const el = labelEls[id];
+  if (!el) return;
+  el.dataset.s = st;
+  el.querySelector('u').textContent = st;
+}
+function refreshLabels() {
+  for (const id of LABELS) {
+    const el = labelEls[id];
+    if (el && el.dataset.s !== 'working') setDeskState(id, deskBaseState(id));
+  }
+}
+function tickLabels() {
+  requestAnimationFrame(tickLabels);
+  const O = window.__OFFICE, INFO = window.__INFO;
+  if (!O || !O.camera || !INFO || !INFO.chars) return;
+  if (!window.__LV) window.__LV = { p: new O.THREE.Vector3(), q: new O.THREE.Vector3() };
+  const p = window.__LV.p, q = window.__LV.q;
+  for (const c of INFO.chars) {
+    const el = labelEls[String(c.name || '').toLowerCase()];
+    if (!el || c.x === undefined) continue;
+    q.set(c.x, c.headY + 0.32, c.z);
+    const dist = O.camera.position.distanceTo(q);
+    p.copy(q).project(O.camera);
+    const sx = (p.x * 0.5 + 0.5) * innerWidth;
+    const sy = (-p.y * 0.5 + 0.5) * innerHeight;
+    const op = p.z > 1 ? 0 : Math.max(0.10, Math.min(0.82, 0.95 - dist / 24));
+    el.style.opacity = op.toFixed(3);
+    el.style.transform = 'translate(-50%,-100%) translate(' + sx.toFixed(1) + 'px,' + sy.toFixed(1) + 'px)';
+  }
+}
+
+async function ask(workerId, prompt) {
+  const p = PROVIDERS[workerId];
+  const key = providerKey(workerId);
+  if (!key) {
+    addMsg(workerId, `No ${p.label} key yet. Open Keys and paste it.`, { err: true });
+    return '';
+  }
+  const hist = S.history[workerId];
+  hist.push({ role: 'user', content: prompt });
+  setDeskState(workerId, 'working');
+  try {
+    const reply = await p.call(key, hist.slice(-12));
+    hist.push({ role: 'assistant', content: reply });
+    addMsg(workerId, reply || '(empty reply)');
+    setDeskState(workerId, 'online');
+    return reply;
+  } catch (e) {
+    const msg = /Failed to fetch|NetworkError|TypeError/i.test(String(e.message))
+      ? `${p.label}: the browser call did not go through. Most likely CORS: ${p.url || 'this endpoint'} does not allow calls straight from a web page. That needs a small proxy; nothing else in the app changes.`
+      : `${p.label} error: ${e.message}`;
+    addMsg(workerId, msg, { err: true });
+    setDeskState(workerId, 'error');
+    setTimeout(refreshLabels, 5000);
+    return '';
+  }
+}
+
+async function askNova(prompt) {
+  const sup = S.keys.supervisor || 'gemini';
+  const key = providerKey(sup);
+  if (!key) { addMsg('nova', `Nova runs on ${sup} and needs that key. Open Keys.`, { err: true }); return; }
+  setDeskState('nova', 'working');
+  addMsg('nova', 'Splitting the task...', { note: 'supervisor' });
+  let plan;
+  try {
+    plan = await PROVIDERS[sup].call(key, [{ role: 'user', content: prompt }], SUPERVISOR_PROMPT);
+  } catch (e) {
+    addMsg('nova', `Supervisor call failed: ${e.message}`, { err: true });
+    return;
+  }
+  let parsed = null;
+  try { parsed = JSON.parse(plan.replace(/^```(json)?|```$/g, '').trim()); } catch (_) {}
+  if (!parsed || !parsed.assignments) {
+    addMsg('nova', `Supervisor did not return a plan. Raw: ${plan.slice(0, 400)}`, { err: true });
+    return;
+  }
+  addMsg('nova', parsed.assignments.map(a => `${a.to}: ${a.task}`).join('\n'), { note: 'plan' });
+  const results = await Promise.all(parsed.assignments.map(async a => {
+    const id = (a.to || '').toLowerCase();
+    if (!PROVIDERS[id]) return null;
+    const r = await ask(id, a.task);
+    return r ? { id, r } : null;
+  }));
+  const joined = results.filter(Boolean).map(x => `${x.id.toUpperCase()}:\n${x.r}`).join('\n\n');
+  if (!joined) { addMsg('nova', 'No worker returned anything to merge.', { err: true }); return; }
+  try {
+    const merged = await PROVIDERS[sup].call(key, [{ role: 'user', content: `Original task: ${prompt}\n\nWorker replies:\n${joined}` }], SUPERVISOR_MERGE);
+    addMsg('nova', merged, { note: 'merged' });
+    setDeskState('nova', 'online');
+  } catch (e) {
+    addMsg('nova', `Merge failed: ${e.message}`, { err: true });
+  }
+}
+
+async function send() {
+  const text = $('#say').value.trim();
+  if (!text) return;
+  $('#say').value = '';
+  if (S.target === 'nova') return askNova(text);
+  if (S.target === 'all') {
+    const ids = ['gemini', 'grok', 'openrouter'].filter(id => providerKey(id));
+    if (!ids.length) { addMsg('gemini', 'No keys saved yet. Open Keys and paste at least one.', { err: true }); return; }
+    await Promise.all(ids.map(id => ask(id, text)));
+    return;
+  }
+  await ask(S.target, text);
+}
+
+// ---------------------------------------------------------------- wiring
+function boot() {
+  setTarget('all');
+  $('#send').onclick = send;
+  $('#say').addEventListener('keydown', e => { if (e.key === 'Enter') send(); });
+  document.querySelectorAll('.tgt').forEach(b => b.onclick = () => setTarget(b.dataset.t));
+  $('#btnClose').onclick = () => $('#chat').classList.remove('open');
+  $('#btnKeys').onclick = () => {
+    $('#k-gemini').value = S.keys.gemini || '';
+    $('#k-grok').value = S.keys.grok || '';
+    $('#k-openrouter').value = S.keys.openrouter || '';
+    $('#k-supervisor').value = S.keys.supervisor || 'gemini';
+    $('#keysModal').classList.add('open');
+  };
+  $('#closeKeys').onclick = () => $('#keysModal').classList.remove('open');
+  $('#saveKeys').onclick = () => {
+    S.keys.gemini = $('#k-gemini').value.trim();
+    S.keys.grok = $('#k-grok').value.trim();
+    S.keys.openrouter = $('#k-openrouter').value.trim();
+    S.keys.supervisor = $('#k-supervisor').value;
+    saveKeys();
+    $('#keyNote').textContent = 'Saved in this browser only.';
+    refreshLabels();
+  };
+  $('#btnFiles').onclick = () => { renderFiles(); $('#filesModal').classList.add('open'); };
+  $('#closeFiles').onclick = () => $('#filesModal').classList.remove('open');
+  $('#mic').onclick = startMic;
+  $('#btnCeil').onclick = () => applyCeiling(S.ceiling > 0.02 ? 0 : (S.lastCeil || 1));
+  $('#ceilRange').oninput = e => { S.lastCeil = Number(e.target.value) / 100 || 0.0001; applyCeiling(Number(e.target.value) / 100); };
+  buildLabels();
+  refreshLabels();
+  requestAnimationFrame(tickLabels);
+  applyCeiling(S.ceiling);
+  let tries = 0;
+  const ceilit = setInterval(() => { if (pushCeiling() || ++tries > 40) clearInterval(ceilit); }, 250);
+  renderFiles();
+
+  // desk picking in the 3D room
+  const canvas = document.querySelector('canvas');
+  const ray = new window.__OFFICE.THREE.Raycaster();
+  const pt = new window.__OFFICE.THREE.Vector2();
+  canvas.addEventListener('click', ev => {
+    const r = canvas.getBoundingClientRect();
+    pt.x = ((ev.clientX - r.left) / r.width) * 2 - 1;
+    pt.y = -((ev.clientY - r.top) / r.height) * 2 + 1;
+    ray.setFromCamera(pt, window.__OFFICE.camera);
+    const hit = ray.intersectObjects(window.__OFFICE.pickables, false)[0];
+    if (hit) {
+      const desk = hit.object.userData.desk;
+      setTarget(desk === 'nova' ? 'nova' : desk);
+      $('#chat').classList.add('open');
+      addMsg(desk === 'nova' ? 'nova' : desk, `You are talking to ${desk === 'nova' ? 'Nova' : PROVIDERS[desk].label}.`, { note: 'desk' });
+    }
+  });
+}
+
+function startMic() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    addMsg('gemini', 'This browser has no speech recognition. Chrome on Android or desktop has it; a WebView usually does not.', { err: true });
+    return;
+  }
+  const rec = new SR();
+  rec.lang = 'en-US';
+  rec.interimResults = false;
+  rec.maxAlternatives = 1;
+  $('#mic').classList.add('rec');
+  rec.onresult = ev => {
+    const said = ev.results[0][0].transcript.trim();
+    $('#say').value = said;
+    routeByVoice(said);
+  };
+  rec.onerror = e => addMsg('gemini', `Mic error: ${e.error}`, { err: true });
+  rec.onend = () => $('#mic').classList.remove('rec');
+  rec.start();
+}
+
+function routeByVoice(said) {
+  const s = said.toLowerCase();
+  const hit = ['gemini', 'grok', 'openrouter', 'nova'].find(n => s.startsWith(n) || s.includes(` ${n} `));
+  if (hit) { setTarget(hit); $('#say').value = said.replace(new RegExp(hit, 'i'), '').trim(); }
+  else if (/all of you|everyone|all/.test(s)) { setTarget('all'); $('#say').value = said.replace(/all of you|everyone|all/i, '').trim(); }
+}
+
+if (window.__READY) boot();
+else {
+  const t = setInterval(() => { if (window.__READY) { clearInterval(t); boot(); } }, 200);
+}
+window.__APP = { S, ask, askNova, send, setTarget };
