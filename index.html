@@ -11,6 +11,18 @@
     font-family:"DejaVu Sans",Arial,sans-serif; overflow:hidden; }
   canvas { display:block; position:fixed; inset:0; }
   .hud { position:fixed; z-index:5; }
+  #views { position:fixed; left:18px; bottom:82px; display:flex; gap:8px; z-index:14; }
+  #views .btn { padding:7px 12px; font-size:11px; letter-spacing:.14em; }
+  #stick { position:fixed; left:20px; bottom:140px; width:96px; height:96px; border-radius:50%;
+    background:rgba(12,16,22,.55); border:1px solid rgba(200,165,60,.35); z-index:15; touch-action:none; }
+  #stick[hidden] { display:none; }
+  #stick i { position:absolute; left:50%; top:50%; width:34px; height:34px; margin:-17px 0 0 -17px;
+    border-radius:50%; background:rgba(232,194,92,.55); display:block; }
+  @media (max-width:640px) {
+    #views { left:10px; bottom:152px; flex-wrap:wrap; gap:6px; }
+    #views .btn { padding:6px 9px; font-size:10px; }
+    #stick { left:14px; bottom:206px; }
+  }
   #load { position:fixed; inset:0; z-index:998; background:#07090d; display:flex; align-items:center; justify-content:center; }
   #load[hidden] { display:none; }
   #load .lwrap { width:min(78vw,420px); text-align:center; }
@@ -101,7 +113,7 @@
   }
 </style>
 <link rel="icon" href="assets/logo-mark-1024.png">
-<script>window.__LOAD_TOTAL = 1298239;</script>
+<script>window.__LOAD_TOTAL = 1302445;</script>
 <script type="importmap">
 {"imports":{"three":"./vendor/three/build/three.module.js","three/addons/":"./vendor/three/examples/jsm/"}}
 </script>
@@ -193,6 +205,14 @@
   <button class="btn gold" id="btnCeil" title="Toggle ceiling lights">ON</button>
   <input id="ceilRange" type="range" min="0" max="100" step="1" value="100" title="Ceiling light level">
 </div>
+<div id="views" class="hud">
+  <button class="btn" data-view="wide" title="Wide view">Wide</button>
+  <button class="btn" data-view="desk" title="Desk view">Desk</button>
+  <button class="btn" data-view="supervisor" title="Nova's desk">Nova</button>
+  <button class="btn" data-view="door" title="From the door">Door</button>
+  <button class="btn gold" id="btnWalk" title="Walk inside the room">Walk</button>
+</div>
+<div id="stick" hidden><i></i></div>
 <div id="topbtns" class="hud">
   <button class="btn" id="btnFiles">Files</button>
   <button class="btn gold" id="btnKeys">Keys</button>
