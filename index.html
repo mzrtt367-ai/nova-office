@@ -11,6 +11,15 @@
     font-family:"DejaVu Sans",Arial,sans-serif; overflow:hidden; }
   canvas { display:block; position:fixed; inset:0; }
   .hud { position:fixed; z-index:5; }
+  #fatal { position:fixed; inset:0; z-index:999; background:#07090d; color:#e7ecf4;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
+    padding:28px; text-align:center; font-family:"DejaVu Sans",Arial,sans-serif; }
+  #fatal[hidden] { display:none; }
+  #fatal h1 { font-size:15px; letter-spacing:.32em; color:#e8c25c; margin:0; }
+  #fatal p { margin:0; max-width:34em; line-height:1.6; font-size:14px; color:#cfd7e4; }
+  #fatal .hint { color:#8b95a6; font-size:13px; }
+  #fatal button { margin-top:6px; background:rgba(12,16,22,.9); border:1px solid #5c4a1c;
+    color:#e8c25c; padding:11px 20px; border-radius:9px; font-size:14px; cursor:pointer; }
   .lab { position:fixed; z-index:4; pointer-events:none; display:flex; align-items:center; gap:6px;
     font-family:"DejaVu Sans Mono",monospace; font-size:10px; letter-spacing:.16em; white-space:nowrap;
     color:#d6dde8; text-shadow:0 1px 8px rgba(0,0,0,.95); will-change:transform,opacity; transition:opacity .25s linear; }
@@ -74,12 +83,64 @@
     border:1px solid var(--line); border-radius:9px; padding:10px 12px; margin-bottom:8px; font-size:13px; }
   .file a { color:var(--gold); text-decoration:none; font-size:12px; }
   .note { font-size:11.5px; color:#6f7a8c; margin-top:10px; line-height:1.5; }
+
+  @media (max-width: 680px) {
+    #bar { flex-wrap:wrap; gap:6px; bottom:10px; width:calc(100vw - 20px); padding:8px; }
+    #targets { flex-wrap:wrap; order:1; }
+    #say { order:3; flex:1 1 100%; }
+    #send, #mic { order:2; }
+    #ceil { top:56px; right:10px; }
+    #topbtns { right:10px; }
+  }
 </style>
 <script type="importmap">
 {"imports":{"three":"https://unpkg.com/three@0.187.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.187.0/examples/jsm/"}}
 </script>
 </head>
 <body>
+<div id="fatal" hidden>
+  <h1>NOVA OFFICE</h1>
+  <p id="fatalMsg">The office could not start.</p>
+  <p class="hint" id="fatalHint">Reload the page. If it happens again, open the link in Chrome or Safari.</p>
+  <button id="fatalReload" type="button">Reload</button>
+</div>
+<script>
+(function () {
+  var shown = false;
+  function show(msg, hint) {
+    if (shown) return;
+    shown = true;
+    try {
+      document.getElementById('fatalMsg').textContent = msg;
+      if (hint) document.getElementById('fatalHint').textContent = hint;
+      document.getElementById('fatal').hidden = false;
+    } catch (e) {}
+  }
+  window.__fatal = show;
+  var btn = document.getElementById('fatalReload');
+  if (btn) btn.onclick = function () { location.reload(); };
+  try {
+    var c = document.createElement('canvas');
+    var gl = c.getContext('webgl2') || c.getContext('webgl') || c.getContext('experimental-webgl');
+    if (!gl) show('This browser cannot show 3D graphics: WebGL is turned off or not supported here.',
+      'Open the link in Chrome or Safari, and make sure hardware acceleration is on.');
+  } catch (e) {
+    show('This browser cannot show 3D graphics: WebGL failed to start.',
+      'Messaging apps often open links in their own stripped-down browser. Open the link in Chrome or Safari instead.');
+  }
+  window.addEventListener('error', function (ev) {
+    if (ev && ev.message) show('The office stopped while loading: ' + ev.message,
+      'Reload the page. If it keeps happening, send us the line above.');
+  });
+  window.addEventListener('unhandledrejection', function () {
+    show('The office could not finish loading.', 'Reload the page, or open the link in Chrome or Safari.');
+  });
+  setTimeout(function () {
+    if (window.__READY !== true) show('The office has not drawn its first frame after 8 seconds.',
+      'That is usually a slow connection or a messaging app browser. Reload, or open the link in Chrome or Safari.');
+  }, 8000);
+})();
+</script>
 <div id="brand" class="hud"><img id="bmark" src="assets/logo-mark-1024.png" alt="">NOVA <b>OFFICE</b></div>
 <div id="ceil" class="hud">
   <span id="ceilLabel">CEILING</span>
