@@ -758,14 +758,14 @@ for (const wkr of WORKERS) {
 
 // ---------------------------------------------------------------- supervisor
 const PLAT = { w: 7.6, d: 2.9, h: 0.5, z: -4.15 };
-scene.add(box(PLAT.w, PLAT.h, PLAT.d, mat(0x101318, 0.55, 0.3), 0, PLAT.h / 2, PLAT.z, 0.02));
-scene.add(box(PLAT.w + 0.04, 0.012, PLAT.d + 0.04, mat(0x1b1e25, 0.35, 0.5), 0, PLAT.h + 0.002, PLAT.z));
+scene.add(box(PLAT.w, PLAT.h, PLAT.d, mat(0x101318, 0.72, 0.18), 0, PLAT.h / 2, PLAT.z, 0.02));
+scene.add(box(PLAT.w + 0.04, 0.012, PLAT.d + 0.04, mat(0x1b1e25, 0.86, 0.04), 0, PLAT.h + 0.002, PLAT.z));
 // glowing edge along the platform front
 const edge = new THREE.Mesh(new THREE.BoxGeometry(PLAT.w - 0.3, 0.01, 0.015), goldEmissive);
 edge.position.set(0, PLAT.h + 0.012, PLAT.z + PLAT.d / 2 - 0.02);
 scene.add(edge);
 // step
-scene.add(box(3.0, 0.24, 0.5, mat(0x101318, 0.55, 0.3), 0, 0.12, PLAT.z + PLAT.d / 2 + 0.25, 0.02));
+scene.add(box(3.0, 0.24, 0.5, mat(0x101318, 0.72, 0.18), 0, 0.12, PLAT.z + PLAT.d / 2 + 0.25, 0.02));
 scene.add(box(3.0, 0.012, 0.52, goldMat, 0, 0.246, PLAT.z + PLAT.d / 2 + 0.25));
 
 const SUP_Z = -4.95;
@@ -1179,6 +1179,233 @@ camera.position.set(...rig.pos);
 camera.lookAt(new THREE.Vector3(...rig.target));
 camera.updateProjectionMatrix();
 
+
+// ---------------------------------------------------------------- camera control: orbit + walk
+// Two modes over the same limits: the camera never goes under the floor, through a wall,
+// outside the shell or into a desk. Orbit damps toward a target framing; walk moves the
+// camera itself at eye height with per-axis collision so it slides along obstacles.
+const OBST = [];
+for (const wkr of WORKERS) OBST.push({ x: wkr.x, z: DESK_Z, hx: 1.175, hz: 0.575, top: 0.80 });
+OBST.push({ x: 0, z: SUP_Z + 0.9, hx: 1.65, hz: 0.625, top: PLAT.h + 0.81 });
+OBST.push({ x: 0, z: PLAT.z, hx: PLAT.w / 2, hz: PLAT.d / 2, top: PLAT.h, solid: true });
+
+const LIM = {
+  x: ROOM.w / 2 - 0.6, z: ROOM.d / 2 - 0.6,
+  yMin: 0.5, yMax: ROOM.h - 0.35,
+  phiMin: 0.20, phiMax: 1.40,
+  distMin: 2.4, distMax: 19,
+  eye: 1.62,
+};
+
+const cam = {
+  mode: 'orbit',
+  tgt: new THREE.Vector3(), cTgt: new THREE.Vector3(),
+  th: 0, ph: 0, ds: 0, cTh: 0, cPh: 0, cDs: 0,
+  fov: 55, cFov: 55,
+  walk: { p: new THREE.Vector3(0, LIM.eye, 4.6), yaw: 0, pitch: 0, cYaw: 0, cPitch: 0 },
+  keys: Object.create(null),
+  stick: { x: 0, y: 0 },
+};
+
+function orbitParams(pos, target) {
+  const d = new THREE.Vector3().subVectors(pos, target);
+  const len = Math.max(0.001, d.length());
+  return {
+    th: Math.atan2(d.x, d.z),
+    ph: Math.max(LIM.phiMin, Math.min(LIM.phiMax, Math.acos(Math.max(-1, Math.min(1, d.y / len))))),
+    ds: Math.max(LIM.distMin, Math.min(LIM.distMax, len)),
+  };
+}
+
+function insideObstacle(x, z, y, pad) {
+  for (const o of OBST) {
+    if (Math.abs(x - o.x) < o.hx + pad && Math.abs(z - o.z) < o.hz + pad && y < o.top + 0.15) return o;
+  }
+  return null;
+}
+
+function clampOrbitPos(p) {
+  p.x = Math.max(-LIM.x, Math.min(LIM.x, p.x));
+  p.z = Math.max(-LIM.z, Math.min(LIM.z, p.z));
+  p.y = Math.max(LIM.yMin, Math.min(LIM.yMax, p.y));
+  const o = insideObstacle(p.x, p.z, p.y, 0.25);
+  if (o) p.y = Math.max(p.y, o.top + 0.30);
+  return p;
+}
+
+function setView(name, snap) {
+  const rig = RIGS[name] || RIGS.wide;
+  const pos = new THREE.Vector3(...rig.pos), tgt = new THREE.Vector3(...rig.target);
+  const op = orbitParams(pos, tgt);
+  cam.mode = 'orbit';
+  cam.tgt.copy(tgt); cam.th = op.th; cam.ph = op.ph; cam.ds = op.ds; cam.fov = rig.fov;
+  if (snap) { cam.cTgt.copy(tgt); cam.cTh = op.th; cam.cPh = op.ph; cam.cDs = op.ds; cam.cFov = rig.fov; }
+  window.__CAM_STATE = { mode: 'orbit', view: name };
+  if (window.__camHud) window.__camHud();
+}
+
+function enterWalk(fromView) {
+  const start = new THREE.Vector3();
+  if (fromView) start.set(...(RIGS[fromView] || RIGS.wide).pos); else start.copy(camera.position);
+  start.y = LIM.eye;
+  start.x = Math.max(-LIM.x + 0.4, Math.min(LIM.x - 0.4, start.x));
+  start.z = Math.max(-LIM.z + 0.4, Math.min(LIM.z - 0.4, start.z));
+  const o = insideObstacle(start.x, start.z, LIM.eye, 0.35);
+  if (o) start.z = o.z + (o.z > 0 ? -(o.hz + 0.7) : (o.hz + 0.7));
+  const dir = new THREE.Vector3(...(RIGS.wide.target)).sub(new THREE.Vector3(...RIGS.wide.pos));
+  cam.walk.p.copy(start);
+  cam.walk.yaw = Math.atan2(-dir.x, -dir.z);
+  cam.walk.pitch = -0.05;
+  cam.walk.cYaw = cam.walk.yaw; cam.walk.cPitch = cam.walk.pitch;
+  cam.mode = 'walk';
+  window.__CAM_STATE = { mode: 'walk' };
+  if (window.__camHud) window.__camHud();
+}
+
+function toggleWalk() {
+  if (cam.mode === 'walk') setView(window.__CAM_LAST_VIEW || 'wide', false);
+  else { window.__CAM_LAST_VIEW = (window.__CAM_STATE && window.__CAM_STATE.view) || 'wide'; enterWalk(window.__CAM_LAST_VIEW); }
+}
+
+window.__CAM = { setView, toggleWalk, setStick: (x, y) => { cam.stick.x = x; cam.stick.y = y; }, mode: () => cam.mode, state: () => ({ x: cam.walk.p.x, y: cam.walk.p.y, z: cam.walk.p.z, yaw: cam.walk.yaw, pitch: cam.walk.pitch, mode: cam.mode }) };
+
+// ---- input
+const canvasEl = renderer.domElement;
+const ptrs = new Map();
+let dragBtn = -1, lastX = 0, lastY = 0, pinch0 = 0, pinchDs = 0;
+
+function isUI(t) {
+  return !t || t !== canvasEl;   // anything on a panel, the keys page or the bar is not the scene
+}
+
+canvasEl.addEventListener('contextmenu', e => e.preventDefault());
+
+canvasEl.addEventListener('pointerdown', e => {
+  canvasEl.setPointerCapture(e.pointerId);
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
+  dragBtn = e.button;
+  lastX = e.clientX; lastY = e.clientY;
+  if (ptrs.size === 2) {
+    const [a, b] = [...ptrs.values()];
+    pinch0 = Math.hypot(a.x - b.x, a.y - b.y);
+    pinchDs = cam.ds;
+  }
+});
+
+canvasEl.addEventListener('pointermove', e => {
+  if (!ptrs.has(e.pointerId)) return;
+  const prev = ptrs.get(e.pointerId);
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
+  const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
+
+  if (ptrs.size >= 2) {
+    const [a, b] = [...ptrs.values()];
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    if (pinch0 > 0) cam.ds = Math.max(LIM.distMin, Math.min(LIM.distMax, cam.ds * (pinch0 / Math.max(1, d))));
+    pinch0 = d;
+    if (cam.mode === 'orbit') {   // two fingers also pan the target
+      cam.tgt.x -= dx * 0.006 * (cam.ds / 6);
+      cam.tgt.z -= dy * 0.006 * (cam.ds / 6);
+      cam.tgt.x = Math.max(-5.5, Math.min(5.5, cam.tgt.x));
+      cam.tgt.z = Math.max(-4.6, Math.min(4.4, cam.tgt.z));
+    }
+    return;
+  }
+
+  if (cam.mode === 'orbit') {
+    if (dragBtn === 2 || e.shiftKey) {          // pan
+      cam.tgt.x -= dx * 0.0035 * (cam.ds / 6);
+      cam.tgt.z -= dy * 0.0035 * (cam.ds / 6);
+      cam.tgt.x = Math.max(-5.5, Math.min(5.5, cam.tgt.x));
+      cam.tgt.z = Math.max(-4.6, Math.min(4.4, cam.tgt.z));
+    } else {                                    // orbit
+      cam.th -= dx * 0.0055;
+      cam.ph = Math.max(LIM.phiMin, Math.min(LIM.phiMax, cam.ph - dy * 0.0045));
+    }
+  } else {
+    cam.walk.yaw -= dx * 0.0045;
+    cam.walk.pitch = Math.max(-1.1, Math.min(1.0, cam.walk.pitch - dy * 0.0038));
+  }
+});
+
+function endPtr(e) {
+  ptrs.delete(e.pointerId);
+  if (ptrs.size < 2) pinch0 = 0;
+  if (ptrs.size === 0) dragBtn = -1;
+}
+canvasEl.addEventListener('pointerup', endPtr);
+canvasEl.addEventListener('pointercancel', endPtr);
+
+canvasEl.addEventListener('wheel', e => {
+  e.preventDefault();
+  const k = Math.exp(Math.max(-1, Math.min(1, e.deltaY / 500)));
+  cam.ds = Math.max(LIM.distMin, Math.min(LIM.distMax, cam.ds * k));
+}, { passive: false });
+
+addEventListener('keydown', e => {
+  if (e.target && /input|textarea/i.test(e.target.tagName)) return;
+  cam.keys[e.key.toLowerCase()] = true;
+  if (cam.mode === 'walk' && ['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(e.key.toLowerCase())) e.preventDefault();
+});
+addEventListener('keyup', e => { cam.keys[e.key.toLowerCase()] = false; });
+
+function walkStep(dt) {
+  const k = cam.keys;
+  let f = (k['w'] || k['arrowup'] ? 1 : 0) - (k['s'] || k['arrowdown'] ? 1 : 0);
+  let r = (k['d'] || k['arrowright'] ? 1 : 0) - (k['a'] || k['arrowleft'] ? 1 : 0);
+  f += -cam.stick.y; r += cam.stick.x;
+  const len = Math.hypot(f, r);
+  if (len > 1) { f /= len; r /= len; }
+  const speed = 2.3 * dt;
+  const sin = Math.sin(cam.walk.cYaw), cos = Math.cos(cam.walk.cYaw);
+  const dx = (-sin * f + cos * r) * speed;
+  const dz = (-cos * f - sin * r) * speed;
+  const p = cam.walk.p;
+  const pad = 0.34;
+  const nx = p.x + dx;
+  if (Math.abs(nx) < LIM.x && !insideObstacle(nx, p.z, LIM.eye, pad)) p.x = nx;
+  const nz = p.z + dz;
+  if (Math.abs(nz) < LIM.z && !insideObstacle(p.x, nz, LIM.eye, pad)) p.z = nz;
+}
+
+function camUpdate(dt) {
+  const k = 1 - Math.exp(-10 * Math.min(0.1, dt));
+  if (cam.mode === 'orbit') {
+    cam.cTh += (cam.th - cam.cTh) * k;
+    cam.cPh += (cam.ph - cam.cPh) * k;
+    cam.cDs += (cam.ds - cam.cDs) * k;
+    cam.cTgt.lerp(cam.tgt, k);
+    cam.cFov += (cam.fov - cam.cFov) * k;
+    const sp = Math.sin(cam.cPh), cp = Math.cos(cam.cPh);
+    const pos = new THREE.Vector3(
+      cam.cTgt.x + cam.cDs * sp * Math.sin(cam.cTh),
+      cam.cTgt.y + cam.cDs * cp,
+      cam.cTgt.z + cam.cDs * sp * Math.cos(cam.cTh)
+    );
+    clampOrbitPos(pos);
+    camera.position.copy(pos);
+    camera.lookAt(cam.cTgt);
+    if (Math.abs(camera.fov - cam.cFov) > 0.01) { camera.fov = cam.cFov; camera.updateProjectionMatrix(); }
+  } else {
+    walkStep(dt);
+    const kk = 1 - Math.exp(-14 * Math.min(0.1, dt));
+    cam.walk.cYaw += (cam.walk.yaw - cam.walk.cYaw) * kk;
+    cam.walk.cPitch += (cam.walk.pitch - cam.walk.cPitch) * kk;
+    camera.position.copy(cam.walk.p);
+    const cp = Math.cos(cam.walk.cPitch);
+    camera.lookAt(new THREE.Vector3(
+      cam.walk.p.x - Math.sin(cam.walk.cYaw) * cp,
+      cam.walk.p.y + Math.sin(cam.walk.cPitch),
+      cam.walk.p.z - Math.cos(cam.walk.cYaw) * cp
+    ));
+    if (Math.abs(camera.fov - 62) > 0.01) { camera.fov = 62; camera.updateProjectionMatrix(); }
+  }
+}
+
+// start on the view the URL asked for
+setView(ANGLE in RIGS ? ANGLE : 'wide', true);
+window.__CAM_LAST_VIEW = ANGLE in RIGS ? ANGLE : 'wide';
+
 // ---------------------------------------------------------------- post
 composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
@@ -1270,6 +1497,7 @@ function registerDesk(name, x, z, w, d) {
       elapsed += dt;
       applyDay(dayT);
       animOffice(elapsed);
+      camUpdate(dt);
       composer.render();
       requestAnimationFrame(loop);
     };
