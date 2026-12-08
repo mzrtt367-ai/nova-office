@@ -99,7 +99,7 @@ let ceilingFactor = 1;
 const goldMat = mat(COL.gold, 0.3, 1.0);
 const goldEmissive = new THREE.MeshStandardMaterial({ color: 0x2a2008, emissive: 0xffc861, emissiveIntensity: 2.2, roughness: 0.4, metalness: 0.6 });
 const deskMat = mat(COL.desk, 0.5, 0.2);
-const deskTopMat = mat(COL.deskTop, 0.66, 0.08);
+const deskTopMat = mat(COL.deskTop, 1.0, 0.0);
 const wallMat = mat(COL.wall, 0.9, 0.05);
 const chairMat = mat(COL.chair, 0.75, 0.1);
 const darkMetal = mat(0x2a2e36, 0.35, 0.85);
@@ -139,7 +139,7 @@ scene.add(outerFloor);
 
 const floor = new THREE.Mesh(
   new THREE.PlaneGeometry(ROOM.w, ROOM.d),
-  new THREE.MeshStandardMaterial({ map: floorTex, color: 0xb9c1cd, roughness: 0.34, metalness: 0.42, envMapIntensity: 0.7 })
+  new THREE.MeshStandardMaterial({ map: floorTex, color: 0xb9c1cd, roughness: 0.74, metalness: 0.20, envMapIntensity: 0.30 })
 );
 floor.rotation.x = -Math.PI / 2;
 floor.receiveShadow = true;
@@ -521,8 +521,9 @@ const spillTex = (() => {
   const c = document.createElement('canvas'); c.width = c.height = 128;
   const x = c.getContext('2d');
   const gr = x.createRadialGradient(64, 64, 2, 64, 64, 62);
-  gr.addColorStop(0, 'rgba(255,255,255,0.95)');
-  gr.addColorStop(0.35, 'rgba(255,255,255,0.45)');
+  gr.addColorStop(0, 'rgba(255,255,255,0.55)');
+  gr.addColorStop(0.30, 'rgba(255,255,255,0.28)');
+  gr.addColorStop(0.62, 'rgba(255,255,255,0.09)');
   gr.addColorStop(1, 'rgba(255,255,255,0)');
   x.fillStyle = gr; x.fillRect(0, 0, 128, 128);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
@@ -632,11 +633,11 @@ function makeTower(scale = 1, phase = 0) {
 
 
   // ---- light: one lamp inside the case that spills out, plus a soft pool on the desk
-  const glow = new THREE.PointLight(0xff2a6a, 0.30, 1.0, 2);
+  const glow = new THREE.PointLight(0xff2a6a, 0.15, 1.7, 2);
   glow.position.set(0.012, H * 0.60, 0);
   g.add(glow);
-  const poolMat = new THREE.MeshBasicMaterial({ map: spillTex, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, color: 0xff2a6a });
-  const pool = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.62), poolMat);
+  const poolMat = new THREE.MeshBasicMaterial({ map: spillTex, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, color: 0xff2a6a });
+  const pool = new THREE.Mesh(new THREE.PlaneGeometry(1.05, 1.05), poolMat);
   pool.rotation.x = -Math.PI / 2;
   pool.position.set(0.20, 0.004, 0);
   g.add(pool);
@@ -940,10 +941,10 @@ for (const [x, z] of [[-7.0, -1.0], [7.0, -1.0]]) {
 }
 
 for (const wkr of WORKERS) {
-  const l = new THREE.PointLight(0xffd6a0, 2.0, 4.2, 2);
-  l.position.set(wkr.x, 2.6, DESK_Z + 0.35);
+  const l = new THREE.PointLight(0xffd6a0, 0.95, 7.5, 2);
+  l.position.set(wkr.x, 3.05, DESK_Z + 0.35);
   scene.add(l);
-  practicals.push({ light: l, base: 2.0 });
+  practicals.push({ light: l, base: 0.95 });
 }
 
 // ---------------------------------------------------------------- characters
@@ -1132,7 +1133,7 @@ camera.updateProjectionMatrix();
 // ---------------------------------------------------------------- post
 composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-composer.addPass(new UnrealBloomPass(new THREE.Vector2(WIDTH, HEIGHT), SMALL ? 0.13 : 0.22, 0.45, 0.95));
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(WIDTH, HEIGHT), SMALL ? 0.10 : 0.15, 0.42, 1.12));
 layout();
 composer.addPass(new OutputPass());
 
@@ -1198,7 +1199,9 @@ function registerDesk(name, x, z, w, d) {
   composer.render();
   window.__READY = true;
   if (window.__fatalHide) window.__fatalHide();
-  if (params.get('live') === '1') {
+  // the room runs on its own: the loop is only skipped for a still render (?anim=<phase>)
+  const STILL = params.get('anim') !== null && params.get('live') !== '1';
+  if (!STILL) {
     let last = performance.now();
     let elapsed = parseFloat(params.get('anim')) || 0;
     const loop = (now) => {
