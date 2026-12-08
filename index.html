@@ -11,6 +11,13 @@
     font-family:"DejaVu Sans",Arial,sans-serif; overflow:hidden; }
   canvas { display:block; position:fixed; inset:0; }
   .hud { position:fixed; z-index:5; }
+  #load { position:fixed; inset:0; z-index:998; background:#07090d; display:flex; align-items:center; justify-content:center; }
+  #load[hidden] { display:none; }
+  #load .lwrap { width:min(78vw,420px); text-align:center; }
+  #load .lbrand { font-size:13px; letter-spacing:.32em; color:#e8c25c; margin-bottom:18px; }
+  #load .lbar { height:3px; background:rgba(255,255,255,.08); border-radius:2px; overflow:hidden; }
+  #load .lbar i { display:block; height:100%; width:0; background:#e8c25c; transition:width .25s linear; }
+  #load .ltext { margin-top:12px; font-size:12px; color:#8b95a6; letter-spacing:.06em; line-height:1.6; }
   #fatal { position:fixed; inset:0; z-index:999; background:#07090d; color:#e7ecf4;
     display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
     padding:28px; text-align:center; font-family:"DejaVu Sans",Arial,sans-serif; }
@@ -94,11 +101,19 @@
   }
 </style>
 <link rel="icon" href="assets/logo-mark-1024.png">
+<script>window.__LOAD_TOTAL = 1298239;</script>
 <script type="importmap">
 {"imports":{"three":"./vendor/three/build/three.module.js","three/addons/":"./vendor/three/examples/jsm/"}}
 </script>
 </head>
 <body>
+<div id="load">
+  <div class="lwrap">
+    <div class="lbrand">NOVA <b>OFFICE</b></div>
+    <div class="lbar"><i id="lfill"></i></div>
+    <div class="ltext" id="ltext">Downloading the office</div>
+  </div>
+</div>
 <div id="fatal" hidden>
   <h1>NOVA OFFICE</h1>
   <p id="fatalMsg">The office could not start.</p>
@@ -116,6 +131,7 @@
       document.getElementById('fatalMsg').textContent = msg;
       if (hint) document.getElementById('fatalHint').textContent = hint;
       document.getElementById('fatal').hidden = false;
+      var ld = document.getElementById('load'); if (ld) ld.hidden = true;
     } catch (e) {}
   }
   window.__fatal = function (msg, hint) { show(msg, hint, true); };
@@ -142,10 +158,33 @@
   window.addEventListener('unhandledrejection', function () {
     show('The office could not finish loading.', 'Reload the page, or open the link in Chrome or Safari.', true);
   });
-  setTimeout(function () {
-    if (window.__READY !== true) show('The office has not drawn its first frame after 20 seconds.',
-      'That is usually a slow connection or a messaging app browser. Reload, or open the link in Chrome or Safari.');
-  }, 20000);
+  // progress from real bytes received; the page only fails if the transfer stops or errors
+  var TOTAL = Number(window.__LOAD_TOTAL) || 0;
+  var got = 0, lastMove = Date.now(), started = Date.now();
+  var lfill = document.getElementById('lfill'), ltext = document.getElementById('ltext'), loadEl = document.getElementById('load');
+  function bytesIn() {
+    var n = 0;
+    try {
+      var rs = performance.getEntriesByType('resource');
+      for (var i = 0; i < rs.length; i++) n += (rs[i].transferSize || rs[i].encodedBodySize || 0);
+    } catch (e) {}
+    return n;
+  }
+  (function tick() {
+    if (window.__READY === true) { if (loadEl) loadEl.hidden = true; return; }
+    var n = bytesIn();
+    if (n > got + 256) { got = n; lastMove = Date.now(); }
+    var pct = TOTAL ? Math.min(99, Math.max(1, Math.round(got / TOTAL * 100))) : 0;
+    if (lfill) lfill.style.width = pct + '%';
+    if (ltext) ltext.textContent = 'Downloading the office' + (TOTAL ? ' ' + pct + '%' : '') +
+      (got ? '  ' + (got / 1048576).toFixed(1) + ' of ' + (TOTAL / 1048576).toFixed(1) + ' MB' : '');
+    if (Date.now() - lastMove > 15000) {
+      show('The download stalled.', 'Nothing has arrived for 15 seconds. Check the connection and reload.', true);
+    } else if (Date.now() - started > 90000) {
+      show('The office is still arriving after 90 seconds.', 'The connection looks slow right now. Reload to try again.', true);
+    }
+    setTimeout(tick, 250);
+  })();
 })();
 </script>
 <div id="brand" class="hud"><img id="bmark" src="assets/logo-mark-1024.png" alt="">NOVA <b>OFFICE</b></div>
