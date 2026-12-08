@@ -224,61 +224,66 @@ function makeChair() {
 
 
 function win11Texture() {
-  return canvasTexture(1024, 640, (ctx, w, h) => {
-    const g = ctx.createLinearGradient(0, 0, w, h);
-    g.addColorStop(0, '#0b1b33'); g.addColorStop(0.55, '#12305a'); g.addColorStop(1, '#2a1f10');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
-    const rg = ctx.createRadialGradient(w / 2, h * 0.40, 40, w / 2, h * 0.40, 470);
-    rg.addColorStop(0, 'rgba(240,204,106,0.30)'); rg.addColorStop(1, 'rgba(240,204,106,0)');
-    ctx.fillStyle = rg; ctx.fillRect(0, 0, w, h);
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.font = '700 92px ' + MONO;
-    ctx.shadowColor = 'rgba(240,204,106,0.85)'; ctx.shadowBlur = 36;
-    ctx.fillStyle = 'rgba(246,226,168,0.96)';
-    ctx.fillText(BRAND, w / 2, h * 0.40);
-    ctx.shadowBlur = 0;
-
+  const cv = document.createElement('canvas');
+  cv.width = 1024; cv.height = 640;
+  const ctx = cv.getContext('2d');
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const paint = (bg) => {
+    const w = cv.width, h = cv.height;
+    ctx.clearRect(0, 0, w, h);
+    if (bg) { ctx.drawImage(bg, 0, 0, w, h); }
+    else {
+      const g = ctx.createLinearGradient(0, 0, w, h);
+      g.addColorStop(0, '#0b1b33'); g.addColorStop(0.55, '#12305a'); g.addColorStop(1, '#2a1f10');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    }
     const win = (x, y, ww, hh, bar, label) => {
       ctx.fillStyle = 'rgba(8,11,16,0.55)'; ctx.fillRect(x + 6, y + 8, ww, hh);
       ctx.fillStyle = '#1a1f28'; ctx.fillRect(x, y, ww, hh);
       ctx.fillStyle = bar; ctx.fillRect(x, y, ww, 40);
-      ctx.fillStyle = '#dfe6f0'; ctx.font = 'bold 20px ' + MONO; ctx.textAlign = 'left';
-      ctx.fillText(label, x + 16, y + 27);
+      ctx.fillStyle = '#dfe6f0'; ctx.font = 'bold 20px ' + MONO; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText(label, x + 16, y + 22);
       ctx.fillStyle = 'rgba(255,255,255,0.22)';
-      for (let i = 0; i < 3; i++) ctx.fillRect(x + ww - 96 + i * 26, y + 15, 12, 12);
+      for (let i = 0; i < 3; i++) ctx.fillRect(x + ww - 96 + i * 26, y + 14, 12, 12);
       return { x, y, ww, hh };
     };
-    const a = win(70, 120, 470, 300, '#243044', 'Files  ·  ' + BRAND);
+    const a = win(60, 96, 452, 286, '#243044', 'Files  ·  ' + BRAND);
     for (let i = 0; i < 4; i++) {
       ctx.fillStyle = i % 2 ? '#2b3648' : '#222b3a';
-      ctx.fillRect(a.x + 20, a.y + 62 + i * 56, a.ww - 40, 44);
-      ctx.fillStyle = 'rgba(240,204,106,0.75)';
-      ctx.fillRect(a.x + 32, a.y + 76 + i * 56, 150, 14);
+      ctx.fillRect(a.x + 18, a.y + 58 + i * 54, a.ww - 36, 42);
+      ctx.fillStyle = 'rgba(255,176,92,0.8)';
+      ctx.fillRect(a.x + 30, a.y + 72 + i * 54, 140, 14);
       ctx.fillStyle = 'rgba(200,212,228,0.35)';
-      ctx.fillRect(a.x + 200, a.y + 76 + i * 56, a.ww - 250, 14);
+      ctx.fillRect(a.x + 190, a.y + 72 + i * 54, a.ww - 240, 14);
     }
-    const b = win(420, 300, 520, 290, '#3a2f14', 'Terminal  ·  nova');
+    const b = win(400, 300, 540, 280, '#3a2f14', 'Terminal  ·  nova');
     ctx.font = '19px ' + MONO; ctx.textAlign = 'left';
-    const lines = ['> nova dispatch --room', '  gemini    online', '  grok      online', '  openrouter online', '> ok'];
+    const lines = ['> nova dispatch --room', '  gemini     online', '  grok       online', '  openrouter online', '> ok'];
     lines.forEach((t, i) => {
-      ctx.fillStyle = i === 0 || i === 4 ? '#f0cc6a' : 'rgba(190,205,225,0.8)';
-      ctx.fillText(t, b.x + 22, b.y + 76 + i * 40);
+      ctx.fillStyle = i === 0 || i === 4 ? '#ffb05c' : 'rgba(190,205,225,0.8)';
+      ctx.fillText(t, b.x + 22, b.y + 74 + i * 38);
     });
-
     ctx.fillStyle = 'rgba(16,20,28,0.94)'; ctx.fillRect(0, h - 62, w, 62);
     const cx = w / 2, cy = h - 31;
-    ctx.fillStyle = '#2f6fd0'; ctx.fillRect(cx - 168, cy - 14, 14, 14); ctx.fillRect(cx - 150, cy - 14, 14, 14);
+    ctx.fillStyle = '#2f6fd0';
+    ctx.fillRect(cx - 168, cy - 14, 14, 14); ctx.fillRect(cx - 150, cy - 14, 14, 14);
     ctx.fillRect(cx - 168, cy + 4, 14, 14); ctx.fillRect(cx - 150, cy + 4, 14, 14);
     const icons = ['#2b3648', '#3a2f14', '#1d3a2a', '#2a2440', '#33383f'];
     icons.forEach((c, i) => {
       ctx.fillStyle = c; ctx.beginPath();
-      ctx.roundRect ? ctx.roundRect(cx - 116 + i * 56, cy - 17, 34, 34, 8) : ctx.rect(cx - 116 + i * 56, cy - 17, 34, 34);
+      if (ctx.roundRect) ctx.roundRect(cx - 116 + i * 56, cy - 17, 34, 34, 8); else ctx.rect(cx - 116 + i * 56, cy - 17, 34, 34);
       ctx.fill();
       ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 1.5; ctx.stroke();
     });
     ctx.fillStyle = '#8ea4c4'; ctx.font = '16px ' + MONO; ctx.textAlign = 'right';
-    ctx.fillText('22:14', w - 24, cy + 5);
-  });
+    ctx.fillText('22:14', w - 24, cy + 2);
+  };
+  paint(null);
+  const img = new Image();
+  img.onload = () => { paint(img); tex.needsUpdate = true; };
+  img.src = 'assets/wallpaper-1920x1080.png';
+  return tex;
 }
 
 function screenTexture({ title, accent, kind = 'code', subtitle = '' }) {
@@ -634,20 +639,36 @@ scene.add(supPlaque);
 
 // ---- wall sign behind Nova: NOVA OFFICE wordmark, lit, with a slow light sweep
 const SIGN_TEXT = BRAND;                            // <- wordmark lives in BRAND at the top
-const signTex = canvasTexture(2048, 384, (ctx, w, h) => {
-  ctx.clearRect(0, 0, w, h);
-  ctx.font = '700 168px "DejaVu Sans Mono", monospace';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.letterSpacing = '46px';
-  ctx.shadowColor = 'rgba(240,204,106,0.95)';
-  ctx.shadowBlur = 46;
-  ctx.fillStyle = '#f4dc9c';
-  ctx.fillText(SIGN_TEXT, w / 2, h / 2);
-  ctx.shadowBlur = 12;
-  ctx.fillStyle = '#fff6d8';
-  ctx.fillText(SIGN_TEXT, w / 2, h / 2);
-});
+const signCanvas = document.createElement('canvas');
+signCanvas.width = 2048; signCanvas.height = 384;
+const signCtx = signCanvas.getContext('2d');
+function paintSign(markImg) {
+  const w = signCanvas.width, h = signCanvas.height;
+  signCtx.clearRect(0, 0, w, h);
+  let textX = w / 2, avail = w;
+  if (markImg) {
+    const mh = h * 0.88;
+    const mw = mh * (markImg.width / markImg.height);
+    signCtx.drawImage(markImg, 56, (h - mh) / 2, mw, mh);
+    avail = w - (56 + mw);
+    textX = 56 + mw + avail / 2;
+  }
+  signCtx.font = '700 150px ' + MONO;
+  signCtx.textAlign = 'center'; signCtx.textBaseline = 'middle';
+  if ('letterSpacing' in signCtx) signCtx.letterSpacing = '24px';
+  signCtx.shadowColor = 'rgba(255,176,92,0.9)'; signCtx.shadowBlur = 42;
+  signCtx.fillStyle = '#F1F4F8';
+  signCtx.fillText(BRAND, textX, h / 2);
+  signCtx.shadowBlur = 0;
+  signCtx.fillStyle = '#FFB05C';
+  signCtx.fillText(BRAND, textX, h / 2);
+}
+paintSign(null);
+const signTex = new THREE.CanvasTexture(signCanvas);
+signTex.colorSpace = THREE.SRGBColorSpace;
+const signMarkImg = new Image();
+signMarkImg.onload = () => { paintSign(signMarkImg); signTex.needsUpdate = true; };
+signMarkImg.src = 'assets/logo-mark-1024.png';
 const signMat = new THREE.MeshBasicMaterial({ map: signTex, transparent: true, depthWrite: false });
 const signMesh = new THREE.Mesh(new THREE.PlaneGeometry(5.4, 1.00), signMat);
 signMesh.position.set(0, 2.62, -5.965);
