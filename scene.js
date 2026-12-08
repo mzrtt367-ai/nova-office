@@ -10,7 +10,16 @@ import { seatPose, supervisorPose, boneExtents } from './charpose.js';
 
 const params = new URLSearchParams(location.search);
 const ANGLE = params.get('angle') || 'wide';
-const WIDTH = 1600, HEIGHT = 900;
+// the canvas follows the viewport; portrait phones get a 16:9 letterbox so the whole room stays in frame
+function viewSize() {
+  const vw = Math.max(320, window.innerWidth);
+  const vh = Math.max(320, window.innerHeight);
+  let w = vw, h = vh;
+  if (vw / vh < 16 / 9) h = Math.round(vw * 9 / 16);
+  return { w, h, vw, vh };
+}
+const VIEW0 = viewSize();
+const WIDTH = VIEW0.w, HEIGHT = VIEW0.h;
 const INFO = { angle: ANGLE, chars: [], errors: [] };
 window.__INFO = INFO;
 
@@ -38,12 +47,28 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+function layout() {
+  const v = viewSize();
+  renderer.setSize(v.w, v.h, true);
+  camera.aspect = v.w / v.h;
+  camera.updateProjectionMatrix();
+  if (composer) composer.setSize(v.w, v.h);
+  const el = renderer.domElement;
+  el.style.position = 'fixed';
+  el.style.width = v.w + 'px';
+  el.style.height = v.h + 'px';
+  el.style.left = Math.max(0, Math.round((v.vw - v.w) / 2)) + 'px';
+  el.style.top = Math.max(0, Math.round((v.vh - v.h) / 2)) + 'px';
+}
+window.addEventListener('resize', () => { if (window.__READY) layout(); });
+window.addEventListener('orientationchange', () => setTimeout(() => { if (window.__READY) layout(); }, 250));
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x04060a);
 
 const camera = new THREE.PerspectiveCamera(50, WIDTH / HEIGHT, 0.05, 200);
+let composer = null;
 
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -1023,9 +1048,10 @@ camera.lookAt(new THREE.Vector3(...rig.target));
 camera.updateProjectionMatrix();
 
 // ---------------------------------------------------------------- post
-const composer = new EffectComposer(renderer);
+composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 composer.addPass(new UnrealBloomPass(new THREE.Vector2(WIDTH, HEIGHT), SMALL ? 0.13 : 0.22, 0.45, 0.95));
+layout();
 composer.addPass(new OutputPass());
 
 // ---------------------------------------------------------------- app hooks
@@ -1089,6 +1115,7 @@ function registerDesk(name, x, z, w, d) {
   await new Promise(r => requestAnimationFrame(r));
   composer.render();
   window.__READY = true;
+  if (window.__fatalHide) window.__fatalHide();
   if (params.get('live') === '1') {
     let last = performance.now();
     let elapsed = parseFloat(params.get('anim')) || 0;
