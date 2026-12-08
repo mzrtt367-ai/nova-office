@@ -352,3 +352,54 @@ else {
   const t = setInterval(() => { if (window.__READY) { clearInterval(t); boot(); } }, 200);
 }
 window.__APP = { S, ask, askNova, send, setTarget };
+
+// ---- camera controls: preset views, walk toggle, touch stick
+(function () {
+  if (!window.__CAM) return;
+  const views = document.getElementById('views');
+  if (views) views.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.id === 'btnWalk') { window.__CAM.toggleWalk(); return; }
+    if (b.dataset.view) window.__CAM.setView(b.dataset.view, false);
+  });
+  window.__camHud = function () {
+    const walk = window.__CAM.mode() === 'walk';
+    const wb = document.getElementById('btnWalk');
+    if (wb) { wb.textContent = walk ? 'Exit walk' : 'Walk'; }
+    const st = document.getElementById('stick');
+    if (st) st.hidden = !(walk && ('ontouchstart' in window || navigator.maxTouchPoints > 0));
+  };
+  const st = document.getElementById('stick');
+  const knob = st && st.querySelector('i');
+  let active = null;
+  function move(dx, dy) {
+    const r = 34;
+    const m = Math.min(1, Math.hypot(dx, dy) / r);
+    const a = Math.atan2(dy, dx);
+    const x = Math.cos(a) * m, y = Math.sin(a) * m;
+    if (knob) knob.style.transform = 'translate(' + (x * 26).toFixed(1) + 'px,' + (y * 26).toFixed(1) + 'px)';
+    window.__CAM.setStick(x, y);
+  }
+  if (st) {
+    st.addEventListener('pointerdown', (e) => {
+      active = e.pointerId; st.setPointerCapture(e.pointerId);
+      const r = st.getBoundingClientRect();
+      move(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2));
+    });
+    st.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== active) return;
+      const r = st.getBoundingClientRect();
+      move(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2));
+    });
+    const end = (e) => {
+      if (e.pointerId !== active) return;
+      active = null;
+      if (knob) knob.style.transform = '';
+      window.__CAM.setStick(0, 0);
+    };
+    st.addEventListener('pointerup', end);
+    st.addEventListener('pointercancel', end);
+  }
+  if (window.__camHud) window.__camHud();
+})();
