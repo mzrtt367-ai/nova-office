@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -39,7 +40,8 @@ const COL = {
 // ---------------------------------------------------------------- renderer
 const SMALL = Math.min(window.innerWidth, window.innerHeight) < 640 ||
   /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
-const renderer = new THREE.WebGLRenderer({ antialias: !SMALL, preserveDrawingBuffer: true });
+const CINE = params.get('cine') === '1';
+const renderer = new THREE.WebGLRenderer({ antialias: !SMALL && !CINE, preserveDrawingBuffer: true });
 renderer.setPixelRatio(SMALL ? Math.min(window.devicePixelRatio || 1, 1.25) : 1);
 renderer.setSize(WIDTH, HEIGHT);
 renderer.shadowMap.enabled = !SMALL;
@@ -155,6 +157,51 @@ function wall(w, h, x, y, z, rotY) {
 wall(ROOM.w + 0.6, ROOM.h, 0, ROOM.h / 2, -ROOM.d / 2 - 0.15, 0);
 wall(ROOM.d, ROOM.h, -ROOM.w / 2 - 0.15, ROOM.h / 2, 0, Math.PI / 2);
 wall(ROOM.d, ROOM.h, ROOM.w / 2 + 0.15, ROOM.h / 2, 0, Math.PI / 2);
+
+// ---------------------------------------------------------------- entrance: near wall with double doors
+// The room's +z side was open for the cameras. This closes it with a doorway the entrance
+// shot can come through, far enough back that the existing views stay untouched.
+const ENTRY_Z = ROOM.d / 2 + 2.2;
+const DOOR_W = 1.35, DOOR_H = 2.6;
+(function entrance() {
+  const vest = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.w + 0.3, 2.6),
+    new THREE.MeshStandardMaterial({ map: floorTex, color: 0xb9c1cd, roughness: 0.74, metalness: 0.20, envMapIntensity: 0.30 }));
+  vest.rotation.x = -Math.PI / 2;
+  vest.position.set(0, -0.001, ROOM.d / 2 + 1.15);
+  scene.add(vest);
+  const sideW = (ROOM.w + 0.6) / 2 - DOOR_W;
+  for (const s of [-1, 1]) scene.add(box(sideW, ROOM.h, 0.3, wallMat, s * (DOOR_W + sideW / 2), ROOM.h / 2, ENTRY_Z));
+  scene.add(box(DOOR_W * 2, ROOM.h - DOOR_H, 0.3, wallMat, 0, DOOR_H + (ROOM.h - DOOR_H) / 2, ENTRY_Z));
+  for (const s of [-1, 1]) scene.add(box(0.06, DOOR_H + 0.06, 0.36, goldMat, s * DOOR_W, DOOR_H / 2, ENTRY_Z));
+  scene.add(box(DOOR_W * 2 + 0.12, 0.06, 0.36, goldMat, 0, DOOR_H + 0.03, ENTRY_Z));
+  scene.add(box(DOOR_W * 2, 0.014, 0.34, goldMat, 0, 0.007, ENTRY_Z));
+  const leafMat = mat(0x14171d, 0.42, 0.5);
+  const pivots = [];
+  for (const s of [-1, 1]) {
+    const pivot = new THREE.Group();
+    pivot.position.set(s * DOOR_W, 0, ENTRY_Z);
+    const cx = -s * (DOOR_W / 2);
+    pivot.add(box(DOOR_W - 0.02, DOOR_H - 0.02, 0.07, leafMat, cx, DOOR_H / 2, 0));
+    pivot.add(box(DOOR_W - 0.02, 0.05, 0.075, goldMat, cx, DOOR_H - 0.05, 0));
+    pivot.add(box(DOOR_W - 0.02, 0.05, 0.075, goldMat, cx, 0.05, 0));
+    pivot.add(box(0.05, DOOR_H - 0.12, 0.075, goldMat, -s * (DOOR_W - 0.05), DOOR_H / 2, 0));
+    const slit = new THREE.Mesh(new THREE.PlaneGeometry(DOOR_W - 0.42, DOOR_H - 1.0),
+      new THREE.MeshPhysicalMaterial({ color: 0x9dbfe0, transparent: true, opacity: 0.10, roughness: 0.06, metalness: 0, side: THREE.DoubleSide }));
+    slit.position.set(cx, DOOR_H / 2 + 0.14, 0.04);
+    pivot.add(slit);
+    scene.add(pivot);
+    pivots.push({ g: pivot, s });
+  }
+  const vestLight = new THREE.PointLight(0xffd6a0, 1.0, 5.5, 2);
+  vestLight.position.set(0, 2.7, ENTRY_Z - 0.7);
+  scene.add(vestLight);
+  practicals.push({ light: vestLight, base: 1.0 });
+  window.__doorOpen = (a) => {
+    const t = Math.max(0, Math.min(1, a));
+    for (const q of pivots) q.g.rotation.y = -q.s * t * 1.5;
+  };
+  window.__doorOpen(0);
+})();
 
 const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), mat(0x0d1015, 0.95, 0.08));
 ceiling.rotation.x = Math.PI / 2;
@@ -949,6 +996,7 @@ for (const wkr of WORKERS) {
 
 // ---------------------------------------------------------------- characters
 const loader = new GLTFLoader();
+loader.setMeshoptDecoder(MeshoptDecoder);
 const load = u => new Promise((res, rej) => loader.load(u, res, undefined, rej));
 
 async function placeCharacter(spec) {
@@ -1121,6 +1169,7 @@ const RIGS = {
   top: { pos: [0.2, 5.0, 6.0], target: [0, 0.7, -1.6], fov: 50 },
   wideB: { pos: [7.15, 1.66, 5.05], target: [-1.45, 0.98, -1.55], fov: 47 },
   tower: { pos: [1.98, 1.20, 2.34], target: [0.94, 0.95, 1.20], fov: 34 },
+  door: { pos: [0.0, 1.62, 11.0], target: [0.0, 1.35, 4.0], fov: 44 },
   wideC: { pos: [-7.2, 1.9, 5.4], target: [1.4, 1.05, -1.9], fov: 48 },
   wideD: { pos: [3.4, 1.85, 6.05], target: [-0.6, 1.10, -2.2], fov: 52 },
 };
@@ -1138,6 +1187,15 @@ layout();
 composer.addPass(new OutputPass());
 
 // ---------------------------------------------------------------- app hooks
+if (params.get('door') !== null && window.__doorOpen) window.__doorOpen(parseFloat(params.get('door')) || 0);
+window.__cine = (t, px, py, pz, tx, ty, tz, fov, door) => {
+  if (window.__doorOpen) window.__doorOpen(door);
+  camera.position.set(px, py, pz);
+  camera.lookAt(new THREE.Vector3(tx, ty, tz));
+  if (fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  animOffice(t);
+  composer.render();
+};
 window.__OFFICE = { scene, camera, renderer, composer, THREE, desks: [], pickables: [] };
 window.__OFFICE.setCeiling = v => window.__OFFICE_DAY.setCeiling(v);
 window.__OFFICE.anim = animOffice;
@@ -1200,7 +1258,7 @@ function registerDesk(name, x, z, w, d) {
   window.__READY = true;
   if (window.__fatalHide) window.__fatalHide();
   // the room runs on its own: the loop is only skipped for a still render (?anim=<phase>)
-  const STILL = params.get('anim') !== null && params.get('live') !== '1';
+  const STILL = (params.get('anim') !== null || params.get('cine') === '1') && params.get('live') !== '1';
   if (!STILL) {
     let last = performance.now();
     let elapsed = parseFloat(params.get('anim')) || 0;
