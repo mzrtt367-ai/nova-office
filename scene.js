@@ -87,6 +87,7 @@ function box(w, h, d, material, x = 0, y = 0, z = 0, rounded = 0) {
 
 // ---------------------------------------------------------------- room
 const ROOM = { w: 15, d: 12, h: 3.6 };
+const BRAND = 'NOVA OFFICE';      // one string for the wall sign and the desktop wallpaper
 
 const floorTex = canvasTexture(512, 512, (ctx, w, h) => {
   ctx.fillStyle = '#0b0e12'; ctx.fillRect(0, 0, w, h);
@@ -219,6 +220,65 @@ function makeChair() {
     g.add(box(0.03, 0.19, 0.03, darkMetal, s * 0.265, seatY + 0.14, -0.02));
   }
   return g;
+}
+
+
+function win11Texture() {
+  return canvasTexture(1024, 640, (ctx, w, h) => {
+    const g = ctx.createLinearGradient(0, 0, w, h);
+    g.addColorStop(0, '#0b1b33'); g.addColorStop(0.55, '#12305a'); g.addColorStop(1, '#2a1f10');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    const rg = ctx.createRadialGradient(w / 2, h * 0.40, 40, w / 2, h * 0.40, 470);
+    rg.addColorStop(0, 'rgba(240,204,106,0.30)'); rg.addColorStop(1, 'rgba(240,204,106,0)');
+    ctx.fillStyle = rg; ctx.fillRect(0, 0, w, h);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = '700 92px ' + MONO;
+    ctx.shadowColor = 'rgba(240,204,106,0.85)'; ctx.shadowBlur = 36;
+    ctx.fillStyle = 'rgba(246,226,168,0.96)';
+    ctx.fillText(BRAND, w / 2, h * 0.40);
+    ctx.shadowBlur = 0;
+
+    const win = (x, y, ww, hh, bar, label) => {
+      ctx.fillStyle = 'rgba(8,11,16,0.55)'; ctx.fillRect(x + 6, y + 8, ww, hh);
+      ctx.fillStyle = '#1a1f28'; ctx.fillRect(x, y, ww, hh);
+      ctx.fillStyle = bar; ctx.fillRect(x, y, ww, 40);
+      ctx.fillStyle = '#dfe6f0'; ctx.font = 'bold 20px ' + MONO; ctx.textAlign = 'left';
+      ctx.fillText(label, x + 16, y + 27);
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      for (let i = 0; i < 3; i++) ctx.fillRect(x + ww - 96 + i * 26, y + 15, 12, 12);
+      return { x, y, ww, hh };
+    };
+    const a = win(70, 120, 470, 300, '#243044', 'Files  ·  ' + BRAND);
+    for (let i = 0; i < 4; i++) {
+      ctx.fillStyle = i % 2 ? '#2b3648' : '#222b3a';
+      ctx.fillRect(a.x + 20, a.y + 62 + i * 56, a.ww - 40, 44);
+      ctx.fillStyle = 'rgba(240,204,106,0.75)';
+      ctx.fillRect(a.x + 32, a.y + 76 + i * 56, 150, 14);
+      ctx.fillStyle = 'rgba(200,212,228,0.35)';
+      ctx.fillRect(a.x + 200, a.y + 76 + i * 56, a.ww - 250, 14);
+    }
+    const b = win(420, 300, 520, 290, '#3a2f14', 'Terminal  ·  nova');
+    ctx.font = '19px ' + MONO; ctx.textAlign = 'left';
+    const lines = ['> nova dispatch --room', '  gemini    online', '  grok      online', '  openrouter online', '> ok'];
+    lines.forEach((t, i) => {
+      ctx.fillStyle = i === 0 || i === 4 ? '#f0cc6a' : 'rgba(190,205,225,0.8)';
+      ctx.fillText(t, b.x + 22, b.y + 76 + i * 40);
+    });
+
+    ctx.fillStyle = 'rgba(16,20,28,0.94)'; ctx.fillRect(0, h - 62, w, 62);
+    const cx = w / 2, cy = h - 31;
+    ctx.fillStyle = '#2f6fd0'; ctx.fillRect(cx - 168, cy - 14, 14, 14); ctx.fillRect(cx - 150, cy - 14, 14, 14);
+    ctx.fillRect(cx - 168, cy + 4, 14, 14); ctx.fillRect(cx - 150, cy + 4, 14, 14);
+    const icons = ['#2b3648', '#3a2f14', '#1d3a2a', '#2a2440', '#33383f'];
+    icons.forEach((c, i) => {
+      ctx.fillStyle = c; ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(cx - 116 + i * 56, cy - 17, 34, 34, 8) : ctx.rect(cx - 116 + i * 56, cy - 17, 34, 34);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 1.5; ctx.stroke();
+    });
+    ctx.fillStyle = '#8ea4c4'; ctx.font = '16px ' + MONO; ctx.textAlign = 'right';
+    ctx.fillText('22:14', w - 24, cy + 5);
+  });
 }
 
 function screenTexture({ title, accent, kind = 'code', subtitle = '' }) {
@@ -502,10 +562,10 @@ for (const wkr of WORKERS) {
   scene.add(mon);
 
   const kb = makeKeyboard();
-  kb.position.set(wkr.x, 0.777, DESK_Z + 0.36);
+  kb.position.set(wkr.x - 0.06, 0.777, DESK_Z + 0.235);   // under the hands' measured rest position
   scene.add(kb);
   const mouse = makeMouse();
-  mouse.position.set(wkr.x - 0.30, 0.775, DESK_Z + 0.36);
+  mouse.position.set(wkr.x - 0.26, 0.775, DESK_Z + 0.285);
   scene.add(mouse);
 
   const mug = makeMug();
@@ -552,14 +612,14 @@ const supDesk = makeDesk({ w: 3.3, d: 1.25, h: 0.78 });
 supDesk.position.set(0, PLAT.h, SUP_Z + 0.9);
 scene.add(supDesk);
 
-const supMonL = makeMonitor({ w: 0.88, h: 0.53, tex: screenTexture({ title: 'NOVA', accent: '#e8c25c', kind: 'code', subtitle: 'supervisor · dispatch' }), accent: '#e8c25c' });
+const supMonL = makeMonitor({ w: 0.88, h: 0.53, tex: win11Texture(), accent: '#e8c25c' });
 supMonL.position.set(-1.18, PLAT.h + 1.10, SUP_Z + 1.20);
-supMonL.rotation.y = 0.62;
+supMonL.rotation.y = Math.PI - 0.34;   // screen faces Nova, not the room
 scene.add(supMonL);
 
 const supMonR = makeMonitor({ w: 0.66, h: 0.40, tex: screenTexture({ title: 'WORKERS', accent: '#8fb0ff', kind: 'routes', subtitle: '3 online' }), accent: '#8fb0ff' });
 supMonR.position.set(1.12, PLAT.h + 1.06, SUP_Z + 1.16);
-supMonR.rotation.y = -0.62;
+supMonR.rotation.y = Math.PI + 0.34;  // screen faces Nova, not the room
 scene.add(supMonR);
 
 const supKb = makeKeyboard();
@@ -571,6 +631,45 @@ supPlaque.position.set(0, PLAT.h + 0.70, SUP_Z + 1.56);
 supPlaque.scale.setScalar(1.2);
 supPlaque.rotation.x = -0.12;
 scene.add(supPlaque);
+
+// ---- wall sign behind Nova: NOVA OFFICE wordmark, lit, with a slow light sweep
+const SIGN_TEXT = BRAND;                            // <- wordmark lives in BRAND at the top
+const signTex = canvasTexture(2048, 384, (ctx, w, h) => {
+  ctx.clearRect(0, 0, w, h);
+  ctx.font = '700 168px "DejaVu Sans Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.letterSpacing = '46px';
+  ctx.shadowColor = 'rgba(240,204,106,0.95)';
+  ctx.shadowBlur = 46;
+  ctx.fillStyle = '#f4dc9c';
+  ctx.fillText(SIGN_TEXT, w / 2, h / 2);
+  ctx.shadowBlur = 12;
+  ctx.fillStyle = '#fff6d8';
+  ctx.fillText(SIGN_TEXT, w / 2, h / 2);
+});
+const signMat = new THREE.MeshBasicMaterial({ map: signTex, transparent: true, depthWrite: false });
+const signMesh = new THREE.Mesh(new THREE.PlaneGeometry(5.4, 1.00), signMat);
+signMesh.position.set(0, 2.62, -5.965);
+scene.add(signMesh);
+const signLight = new THREE.PointLight(0xffd98a, 1.5, 7.5, 2);
+signLight.position.set(0, 2.55, -5.35);
+scene.add(signLight);
+// slow sweep: a soft band of light travelling across the letters
+const sweepTex = canvasTexture(512, 64, (ctx, w, h) => {
+  const g = ctx.createLinearGradient(0, 0, w, 0);
+  g.addColorStop(0, 'rgba(255,255,255,0)');
+  g.addColorStop(0.5, 'rgba(255,248,222,0.55)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+});
+const sweepMat = new THREE.MeshBasicMaterial({ map: sweepTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.32 });
+const sweepMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 1.00), sweepMat);
+sweepMesh.position.set(0, 2.62, -5.955);
+scene.add(sweepMesh);
+function animSign(ts) {
+  sweepMesh.position.x = -3.6 + ((ts * 0.45) % 7.2);      // one pass every ~12 s
+}
 
 const supChair = makeChair();
 supChair.position.set(0, PLAT.h, SUP_Z);
@@ -625,11 +724,12 @@ const wallTex = canvasTexture(2048, 900, (ctx, w, h) => {
   ctx.fillStyle = '#e8c25c'; ctx.font = `25px ${MONO}`;
   ctx.fillText('3 agents online  ·  queue 2  ·  files 1', 62, h - 56);
 });
-const wallScreen = new THREE.Mesh(new THREE.PlaneGeometry(5.0, 2.2),
+const wallScreen = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 2.0),
   new THREE.MeshStandardMaterial({ map: wallTex, emissiveMap: wallTex, emissive: 0xffffff, emissiveIntensity: 1.1, color: 0x000000, roughness: 1 }));
-wallScreen.position.set(0, 2.55, -ROOM.d / 2 + 0.05);
+wallScreen.position.set(-ROOM.w / 2 + 0.06, 1.95, -3.35);
+wallScreen.rotation.y = Math.PI / 2;
 scene.add(wallScreen);
-scene.add(box(5.16, 2.36, 0.05, mat(0x090a0d, 0.5, 0.3), 0, 2.55, -ROOM.d / 2 + 0.02));
+scene.add((() => { const f = box(0.05, 2.16, 4.76, mat(0x090a0d, 0.5, 0.3), -ROOM.w / 2 + 0.02, 1.95, -3.35); return f; })());
 const backWash = new THREE.PointLight(0xff9f4d, 2.2, 6, 2);
 practicals.push({ light: backWash, base: 2.2 });
 backWash.position.set(0, 3.1, -5.1);
@@ -797,6 +897,7 @@ const _tipY = new THREE.Vector3();
 const FINGERS = [['index2l', 0.0], ['middle2l', 0.55], ['ring2l', 1.1], ['pinky2l', 1.65],
                  ['index2r', 0.28], ['middle2r', 0.83], ['ring2r', 1.38], ['pinky2r', 1.93]];
 function animOffice(ts) {
+  animSign(ts);
   for (const m of movers) {
     const p = m.phase, b = m.b, base = m.base;
     const breath = Math.sin(ts * 1.05 + p) * 0.011;
@@ -866,6 +967,8 @@ function applyDay(t) {
   for (const p of practicals) p.light.intensity = p.base * prac;
   const cf = ceilingFactor;
   for (const c of ceilLights) c.light.intensity = c.base * prac * cf;
+  signLight.intensity = 0.55 + 1.15 * prac;
+  signMat.opacity = 0.82 + 0.18 * prac;
   for (const g of ceilGlows) g.mat.color.copy(g.base).multiplyScalar((0.10 + 0.90 * cf) * (0.45 + 0.55 * prac));
   winLight.intensity = mix(a.win, b.win);
   winLight.color.copy(_cA.set(a.winCol).lerp(_cB.set(b.winCol), k));
@@ -903,6 +1006,8 @@ const RIGS = {
   desk: { pos: [1.18, 1.34, 3.12], target: [-0.12, 1.04, 1.02], fov: 43 },
   hands: { pos: [1.30, 1.16, 1.72], target: [0.0, 0.80, 1.66], fov: 34 },
   supervisor: { pos: [1.30, 2.30, -2.40], target: [-0.15, 1.56, -4.95], fov: 42 },
+  novaback: { pos: [1.55, 2.30, -5.55], target: [0.0, 1.30, -3.80], fov: 50 },
+  wall: { pos: [0.0, 1.75, -0.60], target: [0.0, 2.35, -6.0], fov: 46 },
   reverse: { pos: [0.1, 1.55, -2.95], target: [0.0, 1.05, 2.4], fov: 48 },
   top: { pos: [0.2, 5.0, 6.0], target: [0, 0.7, -1.6], fov: 50 },
   wideB: { pos: [7.15, 1.66, 5.05], target: [-1.45, 0.98, -1.55], fov: 47 },
@@ -936,6 +1041,16 @@ window.__OFFICE.hands = () => movers.map(m => {
     }
   }
   return o;
+});
+window.__OFFICE.clearance = () => movers.filter(m => m.keyY != null).map(m => {
+  const rows = [];
+  for (const f of FINGERS) {
+    const tip = m.b[f[0].replace('2', '4')];
+    if (!tip) continue;
+    const y = new THREE.Vector3().setFromMatrixPosition(tip.matrixWorld).y;
+    rows.push([f[0], +(y - m.keyY).toFixed(4)]);
+  }
+  return rows;
 });
 window.__OFFICE.fingers = () => Object.keys(movers[0].b).filter(n => /index|middle|ring|thumb|pinky/.test(n));
 window.__OFFICE.getCeiling = () => window.__OFFICE_DAY.ceiling;
