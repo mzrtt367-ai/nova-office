@@ -128,3 +128,23 @@ export function boneExtents(root) {
   });
   return out;
 }
+
+// Standing on both feet, arms down at the sides. Base for the walking manager.
+export function standPose(root) {
+  const b = boneMap(root);
+  root.updateMatrixWorld(true);
+  aimBone(b['upperlegl'], b['lowerlegl'], V(-0.05, -1, 0.02));
+  aimBone(b['upperlegr'], b['lowerlegr'], V(0.05, -1, 0.02));
+  aimBone(b['lowerlegl'], b['footl'], V(-0.02, -1, 0.10));
+  aimBone(b['lowerlegr'], b['footr'], V(0.02, -1, 0.10));
+  aimBone(b['footl'], b['footl_end'], V(-0.02, -0.2, 1));
+  aimBone(b['footr'], b['footr_end'], V(0.02, -0.2, 1));
+  aimBone(b['upperarml'], b['lowerarml'], V(-0.26, -0.94, 0.06));
+  aimBone(b['upperarmr'], b['lowerarmr'], V(0.26, -0.94, 0.06));
+  aimBone(b['lowerarml'], b['handl'], V(-0.16, -0.96, 0.20));
+  aimBone(b['lowerarmr'], b['handr'], V(0.16, -0.96, 0.20));
+  aimBone(b['handl'], b['index2l'], V(-0.06, -0.94, 0.32));
+  aimBone(b['handr'], b['index2r'], V(0.06, -0.94, 0.32));
+  root.updateMatrixWorld(true);
+  return b;
+}
