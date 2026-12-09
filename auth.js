@@ -88,7 +88,8 @@ function showOffice(on) {
     chip.innerHTML = `<b>${esc(profile.username)}</b>`
       + (profile.role === 'admin' ? '<button data-act="admin">ADMIN</button>' : '')
       + '<button data-act="out">SIGN OUT</button>';
-    chip.querySelector('[data-act="out"]').onclick = () => sb.auth.signOut();
+    const outBtn = chip.querySelector('[data-act="out"]');
+    if (outBtn) outBtn.onclick = () => sb.auth.signOut();
     const a = chip.querySelector('[data-act="admin"]');
     if (a) a.onclick = openAdmin;
   } else {
