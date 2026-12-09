@@ -1,47 +1,75 @@
 // Nova Office - browser app shell around the three.js room.
 // Keys live in localStorage only and go straight to the provider from this page.
 
+let LAST_USAGE = null;
 const PROVIDERS = {
   gemini: {
     label: 'GEMINI', color: '#6f9dff',
     model: 'gemini-3-flash-preview',
-    async call(key, messages, system) {
+    async call(key, messages, system, onDelta) {
       const body = {
         contents: messages.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
       };
       if (system) body.systemInstruction = { parts: [{ text: system }] };
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${this.model}:generateContent?key=${encodeURIComponent(key)}`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-      });
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${this.model}:streamGenerateContent?alt=sse&key=${encodeURIComponent(key)}`;
+      const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       if (!r.ok) throw new Error(`Gemini ${r.status}: ${(await r.text()).slice(0, 300)}`);
-      const j = await r.json();
-      return (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();
+      return readSSE(r, onDelta, j => {
+        if (j.usageMetadata) LAST_USAGE = j.usageMetadata.totalTokenCount || null;
+        return (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
+      });
     },
   },
   grok: {
     label: 'GROK', color: '#dfe4ec',
     model: 'grok-2-latest',
     url: 'https://api.x.ai/v1/chat/completions',
-    async call(key, messages, system) { return openaiStyle(this.url, key, this.model, messages, system); },
+    async call(key, messages, system, onDelta) { return openaiStyle(this.url, key, this.model, messages, system, onDelta); },
   },
   openrouter: {
     label: 'OPENROUTER', color: '#a98bff',
     model: 'openai/gpt-4o-mini',
     url: 'https://openrouter.ai/api/v1/chat/completions',
-    async call(key, messages, system) { return openaiStyle(this.url, key, this.model, messages, system); },
+    async call(key, messages, system, onDelta) { return openaiStyle(this.url, key, this.model, messages, system, onDelta); },
   },
 };
 
-async function openaiStyle(url, key, model, messages, system) {
+// Server-sent events reader: every chunk that arrives goes straight to the screen.
+async function readSSE(res, onDelta, pick) {
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '', out = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    const parts = buf.split('\n');
+    buf = parts.pop();
+    for (const line of parts) {
+      const t = line.trim();
+      if (!t.startsWith('data:')) continue;
+      const payload = t.slice(5).trim();
+      if (!payload || payload === '[DONE]') continue;
+      let j; try { j = JSON.parse(payload); } catch (_) { continue; }
+      const piece = pick(j);
+      if (piece) { out += piece; if (onDelta) onDelta(piece); }
+    }
+  }
+  return out.trim();
+}
+
+async function openaiStyle(url, key, model, messages, system, onDelta) {
   const msgs = system ? [{ role: 'system', content: system }, ...messages] : messages;
   const r = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-    body: JSON.stringify({ model, messages: msgs }),
+    body: JSON.stringify({ model, messages: msgs, stream: true, stream_options: { include_usage: true } }),
   });
   if (!r.ok) throw new Error(`${r.status}: ${(await r.text()).slice(0, 300)}`);
-  const j = await r.json();
-  return (j.choices?.[0]?.message?.content || '').trim();
+  return readSSE(r, onDelta, j => {
+    if (j.usage) LAST_USAGE = j.usage.total_tokens || null;
+    return (j.choices?.[0]?.delta?.content) || '';
+  });
 }
 
 const SUPERVISOR_PROMPT = `You are Nova, the supervisor of a small AI office. Three workers sit at desks: gemini, grok, openrouter.
@@ -151,6 +179,20 @@ function buildLabels() {
     labelEls[id] = el;
   }
 }
+// every monitor is fed from here: real key presence, real calls, real replies
+function screen() { return (window.__OFFICE && window.__OFFICE.screen) || null; }
+function syncScreens() {
+  const sc = screen(); if (!sc) return;
+  let queue = 0;
+  for (const id of ['gemini', 'grok', 'openrouter']) {
+    const s = sc.states[id]; if (!s) continue;
+    const hasKey = !!providerKey(id);
+    if (s.status === 'working') { queue++; continue; }
+    if (!hasKey) sc.set(id, { status: 'offline', note: `no ${PROVIDERS[id].label} key set. Open Keys and paste one; nothing is invented here.` });
+    else sc.set(id, { status: 'idle', note: `${PROVIDERS[id].label} key set. Waiting for a task.` });
+  }
+  sc.set('board', { queue, files: S.files.length });
+}
 function setDeskState(id, st) {
   const el = labelEls[id];
   if (!el) return;
@@ -189,15 +231,23 @@ async function ask(workerId, prompt) {
   const p = PROVIDERS[workerId];
   const key = providerKey(workerId);
   if (!key) {
+    const sc = screen();
+    if (sc) sc.set(workerId, { status: 'offline', note: `no ${p.label} key set. Open Keys and paste one.` });
     addMsg(workerId, `No ${p.label} key yet. Open Keys and paste it.`, { err: true });
     return '';
   }
   const hist = S.history[workerId];
   hist.push({ role: 'user', content: prompt });
   setDeskState(workerId, 'working');
+  LAST_USAGE = null;
+  const sc = screen();
+  if (sc) sc.set(workerId, { status: 'working', task: prompt, lines: [], shown: 0, total: 0, elapsed: 0, tokens: null, startedAt: performance.now() });
   try {
-    const reply = await p.call(key, hist.slice(-12));
+    const reply = await p.call(key, hist.slice(-12), undefined, (delta) => {
+      if (sc) sc.append(workerId, delta);
+    });
     hist.push({ role: 'assistant', content: reply });
+    if (sc) sc.stream(workerId, reply || '', { tokens: LAST_USAGE, status: 'working' });
     addMsg(workerId, reply || '(empty reply)');
     setDeskState(workerId, 'online');
     return reply;
@@ -205,6 +255,7 @@ async function ask(workerId, prompt) {
     const msg = /Failed to fetch|NetworkError|TypeError/i.test(String(e.message))
       ? `${p.label}: the browser call did not go through. Most likely CORS: ${p.url || 'this endpoint'} does not allow calls straight from a web page. That needs a small proxy; nothing else in the app changes.`
       : `${p.label} error: ${e.message}`;
+    if (sc) sc.set(workerId, { status: 'error', note: msg.slice(0, 300), task: prompt });
     addMsg(workerId, msg, { err: true });
     setDeskState(workerId, 'error');
     setTimeout(refreshLabels, 5000);
@@ -286,6 +337,7 @@ function boot() {
     saveKeys();
     $('#keyNote').textContent = 'Saved in this browser only.';
     refreshLabels();
+    syncScreens();
   };
   $('#btnFiles').onclick = () => { renderFiles(); $('#filesModal').classList.add('open'); };
   $('#closeFiles').onclick = () => $('#filesModal').classList.remove('open');
@@ -294,6 +346,8 @@ function boot() {
   $('#ceilRange').oninput = e => { S.lastCeil = Number(e.target.value) / 100 || 0.0001; applyCeiling(Number(e.target.value) / 100); };
   buildLabels();
   refreshLabels();
+  syncScreens();
+  setInterval(syncScreens, 3000);
   requestAnimationFrame(tickLabels);
   applyCeiling(S.ceiling);
   let tries = 0;
