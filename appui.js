@@ -164,8 +164,8 @@ function providerKey(id) { return S.keys[id] || ''; }
 // ---- floating desk labels: name + live state, projected from the 3D anchor
 // The room is staffed by six people; the chat panel is still keyed by AI provider, so each
 // person is bound to the provider whose desk screen and chat they sit behind.
-const CHAR_PROVIDER = { yassin: 'grok', karim: 'gemini', captain: 'grok', adam: 'openrouter', layla: 'gemini', nova: 'supervisor' };
-const CHAR_ROLE = { yassin: 'correspondent', karim: 'researcher', captain: 'team trainer', adam: 'programmer', layla: 'designer', nova: 'office manager' };
+const CHAR_PROVIDER = { karim: 'gemini', captain: 'grok', adam: 'openrouter', layla: 'gemini', nova: 'supervisor' };
+const CHAR_ROLE = { karim: 'researcher', captain: 'team trainer', adam: 'programmer', layla: 'designer', nova: 'office manager' };
 const LABELS = Object.keys(CHAR_PROVIDER);
 const labelEls = {};
 function providerOf(id) { return CHAR_PROVIDER[id] === 'supervisor' ? (S.keys.supervisor || 'gemini') : (CHAR_PROVIDER[id] || id); }
