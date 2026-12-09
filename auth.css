@@ -121,3 +121,14 @@
   .file-row { grid-template-columns:1fr auto; row-gap:6px; }
   .file-meta { grid-column:1; }
 }
+
+/* one key slot per person, and their own targets in the bar */
+.teamkeys { margin-top:16px; padding-top:14px; border-top:1px solid #1b2330; }
+.tkh { font-size:10px; letter-spacing:.2em; color:#e8c25c; margin-bottom:10px; }
+.tkh span { color:#5f6a7c; letter-spacing:.03em; text-transform:none; margin-left:8px; font-size:10px; }
+.tk { display:grid; grid-template-columns:84px 120px 1fr; gap:8px; align-items:center; margin-bottom:8px; }
+.tk b { font-size:10px; letter-spacing:.14em; }
+.tk select, .tk input { width:100%; font-size:11px; }
+.tgt.per { border-color:rgba(232,194,92,.24); }
+#keysModal .card { max-height:88vh; overflow:auto; }
+@media (max-width:640px) { .tk { grid-template-columns:70px 1fr; } .tk input { grid-column:1 / -1; } }
