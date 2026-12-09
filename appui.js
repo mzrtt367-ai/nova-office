@@ -83,7 +83,7 @@ const S = {
   target: 'all',
   keys: JSON.parse(localStorage.getItem('nova.keys') || '{}'),
   log: JSON.parse(localStorage.getItem('nova.log') || '[]'),
-  files: JSON.parse(localStorage.getItem('nova.files') || '[]'),
+  files: [],
   ceiling: Number(localStorage.getItem('nova.ceiling') ?? 1),
   history: { gemini: [], grok: [], openrouter: [], nova: [] },
 };
@@ -107,7 +107,6 @@ function pushCeiling() {
 }
 function saveKeys() { localStorage.setItem('nova.keys', JSON.stringify(S.keys)); }
 function saveLog() { localStorage.setItem('nova.log', JSON.stringify(S.log.slice(-200))); }
-function saveFiles() { localStorage.setItem('nova.files', JSON.stringify(S.files.slice(-60))); }
 
 function addMsg(who, text, opts = {}) {
   const chat = $('#chat');
@@ -122,35 +121,7 @@ function addMsg(who, text, opts = {}) {
   msgsEl().scrollTop = msgsEl().scrollHeight;
   S.log.push({ who, text, at: Date.now(), note: opts.note || '' });
   saveLog();
-  if (!opts.err) harvestFiles(who, text);
-}
-
-function harvestFiles(who, text) {
-  const re = /```(\w+)?\n([\s\S]*?)```/g;
-  let m, n = 0;
-  while ((m = re.exec(text))) {
-    n++;
-    const ext = m[1] || 'txt';
-    const name = `${who}-${Date.now()}-${n}.${ext === 'html' ? 'html' : ext}`;
-    S.files.push({ name, content: m[2], at: Date.now(), from: who });
-  }
-  if (n) { saveFiles(); renderFiles(); }
-}
-
-function renderFiles() {
-  const el = $('#fileList');
-  el.innerHTML = S.files.length ? '' : '<div class="note">Nothing yet. Ask a desk to write something.</div>';
-  S.files.slice().reverse().forEach((f, i) => {
-    const row = document.createElement('div');
-    row.className = 'file';
-    const blob = new Blob([f.content], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    row.innerHTML = `<span>${f.name}</span>`;
-    const a = document.createElement('a');
-    a.href = url; a.download = f.name; a.textContent = 'Download';
-    row.appendChild(a);
-    el.appendChild(row);
-  });
+  if (!opts.err && window.NOVA_FILES && window.NOVA_FILES.decorate) window.NOVA_FILES.decorate(div.querySelector('.body'), text);
 }
 
 function setTarget(t) {
@@ -394,8 +365,7 @@ function boot() {
     refreshLabels();
     syncScreens();
   };
-  $('#btnFiles').onclick = () => { renderFiles(); $('#filesModal').classList.add('open'); };
-  $('#closeFiles').onclick = () => $('#filesModal').classList.remove('open');
+  $('#btnFiles').onclick = () => { if (window.NOVA_FILES) window.NOVA_FILES.open(); };
   $('#mic').onclick = startMic;
   $('#btnCeil').onclick = () => applyCeiling(S.ceiling > 0.02 ? 0 : (S.lastCeil || 1));
   $('#ceilRange').oninput = e => { S.lastCeil = Number(e.target.value) / 100 || 0.0001; applyCeiling(Number(e.target.value) / 100); };
@@ -407,7 +377,6 @@ function boot() {
   applyCeiling(S.ceiling);
   let tries = 0;
   const ceilit = setInterval(() => { if (pushCeiling() || ++tries > 40) clearInterval(ceilit); }, 250);
-  renderFiles();
 
   // desk picking in the 3D room
   const canvas = document.querySelector('canvas');
