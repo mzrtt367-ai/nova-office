@@ -171,18 +171,28 @@ function boardInto(s, states, extra) {
   ctx.fillStyle = '#0a0d12'; ctx.fillRect(0, 0, w, h);
   ctx.fillStyle = '#e8c25c'; ctx.font = `bold ${34 * k}px ${FONT}`; ctx.fillText('NOVA', 40 * k, 56 * k);
   ctx.fillStyle = '#6b7689'; ctx.font = `${20 * k}px ${MONO}`; ctx.fillText('supervisor · dispatching', 152 * k, 55 * k);
-  let y = 130 * k;
+  // the board carries one row per person in the room, so the rows fit themselves to the count
+  const n = Math.max(1, states.length);
+  const top = 128 * k, bottom = h - 112 * k;
+  const step = Math.min(118 * k, (bottom - top) / Math.max(1, n - 1));
+  const rowH = Math.min(92 * k, step * 0.80);
+  const lf = Math.min(26 * k, rowH * 0.36);
+  const nf = Math.min(18 * k, rowH * 0.24);
+  let y = top;
   for (const st of states) {
     const col = STATUS_COLOR[st.status] || '#8b98ad';
-    ctx.fillStyle = '#0a0e14'; ctx.fillRect(40 * k, y - 44 * k, w - 80 * k, 92 * k);
-    ctx.beginPath(); ctx.arc(76 * k, y - 6 * k, 9 * k, 0, 7); ctx.fillStyle = col; ctx.fill();
-    ctx.fillStyle = '#eef2f8'; ctx.font = `bold ${26 * k}px ${FONT}`; ctx.fillText(st.label, 100 * k, y);
-    ctx.fillStyle = '#6b7689'; ctx.font = `${18 * k}px ${MONO}`; ctx.fillText((st.task || st.note || '').slice(0, 52), 100 * k, y + 28 * k);
+    const rowTop = y - rowH / 2;
+    const b1 = rowTop + rowH * 0.46;
+    const b2 = b1 + nf + 4 * k;
+    ctx.fillStyle = '#0a0e14'; ctx.fillRect(40 * k, rowTop, w - 80 * k, rowH);
+    ctx.beginPath(); ctx.arc(76 * k, y, Math.min(9 * k, rowH * 0.12), 0, 7); ctx.fillStyle = col; ctx.fill();
+    ctx.fillStyle = '#eef2f8'; ctx.font = `bold ${lf}px ${FONT}`; ctx.fillText(st.label, 100 * k, b1);
+    ctx.fillStyle = '#6b7689'; ctx.font = `${nf}px ${MONO}`; ctx.fillText((st.task || st.note || '').slice(0, 52), 100 * k, b2);
     const frac = st.total ? Math.min(1, st.shown / st.total) : 0;
-    ctx.fillStyle = '#161d29'; ctx.fillRect(w - 400 * k, y - 14 * k, 330 * k, 14 * k);
-    ctx.fillStyle = col; ctx.fillRect(w - 400 * k, y - 14 * k, 330 * k * frac, 14 * k);
-    ctx.fillStyle = col; ctx.font = `bold ${19 * k}px ${MONO}`; ctx.fillText(Math.round(frac * 100) + '%', w - 62 * k, y - 1 * k);
-    y += 118 * k;
+    ctx.fillStyle = '#161d29'; ctx.fillRect(w - 400 * k, y - 7 * k, 330 * k, 14 * k);
+    ctx.fillStyle = col; ctx.fillRect(w - 400 * k, y - 7 * k, 330 * k * frac, 14 * k);
+    ctx.fillStyle = col; ctx.font = `bold ${19 * k}px ${MONO}`; ctx.fillText(Math.round(frac * 100) + '%', w - 62 * k, y + 6 * k);
+    y += step;
   }
   ctx.fillStyle = '#e8c25c'; ctx.font = `${22 * k}px ${MONO}`;
   const online = states.filter(x => x.status === 'working' || x.status === 'idle').length;
