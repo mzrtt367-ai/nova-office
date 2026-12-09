@@ -134,7 +134,11 @@ function draw(s) {
   ctx.fillStyle = s.accent; ctx.fillRect(bx, by, barW * frac, 14);
   ctx.fillStyle = '#7c8698'; ctx.font = `18px ${MONO}`;
   ctx.fillText(`${s.shown} / ${s.total} chars typed`, bx, by - 12);
-  ctx.fillStyle = '#7c8698'; ctx.fillText(s.tokens != null ? `${s.tokens} tokens` : 'tokens —', bx + barW + 40, by - 12);
+  const pct = s.total ? Math.round(100 * Math.min(1, s.shown / s.total)) : 0;
+  ctx.fillStyle = s.accent; ctx.font = `bold 20px ${MONO}`;
+  ctx.fillText(`${pct}%`, bx + barW + 40, by - 12);
+  ctx.fillStyle = '#7c8698'; ctx.font = `18px ${MONO}`;
+  ctx.fillText(`${s.elapsed > 0 ? (s.elapsed / 1000).toFixed(1) + 's' : '0.0s'}  ·  ${s.tokens != null ? s.tokens + ' tokens' : 'tokens —'}`, bx + barW + 96, by - 12);
   if (s.queue) ctx.fillText(`queue ${s.queue}`, bx + barW + 210, by - 12);
   const task = (s.task || '').replace(/\s+/g, ' ').slice(0, 72);
   ctx.fillStyle = '#5a626f'; ctx.font = `17px ${MONO}`;
