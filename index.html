@@ -274,13 +274,18 @@
   </div>
 </div>
 
-<div class="modal" id="filesModal">
-  <div class="card">
-    <h3>FILES</h3>
-    <p>Anything the office produces lands here, ready to download.</p>
-    <div id="fileList"></div>
-    <div style="display:flex;gap:8px;margin-top:14px"><button class="btn" id="closeFiles">Close</button></div>
+<div id="filesPage" hidden>
+  <div class="files-head">
+    <div class="files-title">
+      <h3>FILES</h3>
+      <div id="filesWho" class="files-sub"></div>
+    </div>
+    <div class="files-tools">
+      <button class="btn" id="filesRefresh">Refresh</button>
+      <button class="btn gold" id="filesClose">Close</button>
+    </div>
   </div>
+  <div id="filesBody" class="files-body"></div>
 </div>
 
 <script src="./config.js"></script>
@@ -288,5 +293,6 @@
 <script type="module" src="./scene.js"></script>
 <script type="module" src="./appui.js"></script>
 <script src="./bridge.js"></script>
+<script src="./files.js"></script>
 </body>
 </html>
