@@ -34,7 +34,7 @@
 #gate .fine { margin:16px 0 0; font-size:10px; line-height:1.7; color:#5f6979; letter-spacing:.04em; }
 #gate .fine a { color:#8b95a6; }
 /* signed-in chip */
-#acct { position:fixed; top:14px; right:150px; z-index:1001; display:flex; align-items:center; gap:8px;
+#acct { position:fixed; top:14px; right:294px; z-index:1001; display:flex; align-items:center; gap:8px;
   padding:7px 11px; border-radius:9px; border:1px solid #1d232e; background:rgba(10,13,18,.9);
   font-family:"DejaVu Sans Mono",monospace; font-size:10px; letter-spacing:.12em; color:#a8b2c2; }
 #acct[hidden] { display:none; }
