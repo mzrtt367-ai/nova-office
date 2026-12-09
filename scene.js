@@ -7,7 +7,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { seatPose, supervisorPose, standPose, boneExtents } from './charpose.js';
+import { seatPose, supervisorPose, standPose, boneExtents, placeHand, placeLeg, curlFinger, aimFingerAt, aimBone } from './charpose.js';
+import { makeSurface, setScreen, streamScreen, appendScreen, tickScreens, drawBoard, typingIntensity, SCREENS } from './screens.js';
 
 const params = new URLSearchParams(location.search);
 const ANGLE = params.get('angle') || 'wide';
@@ -95,6 +96,8 @@ const mat = (color, rough = 0.6, metal = 0.0, extra = {}) =>
 
 const practicals = [];
 const movers = [];       // posed characters + their rest rotations, for procedural motion
+const mouseRigs = [];
+const chairRigs = [];   // the chair each character's seat height is solved against    // the desk mouse each character's hand actually rests on
 const ceilLights = [];   // ceiling trough lights, dimmable on their own
 const ceilGlows = [];    // the glowing strips themselves
 let ceilingFactor = 1;
@@ -203,7 +206,7 @@ const DOOR_W = 1.35, DOOR_H = 2.6;
   window.__doorOpen(0);
 })();
 
-const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), mat(0x0d1015, 0.95, 0.08));
+const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), mat(0x2a313c, 0.92, 0.10));
 ceiling.rotation.x = Math.PI / 2;
 ceiling.position.y = ROOM.h;
 scene.add(ceiling);
@@ -269,9 +272,10 @@ function makeDesk({ w = 2.2, d = 1.15, h = 0.75 } = {}) {
   return g;
 }
 
-function makeChair() {
+function makeChair(seatTop = 0.485) {
   const g = new THREE.Group();
-  const seatY = 0.45;
+  const seatY = seatTop - 0.035;              // centre of the cushion
+  const colTop = seatY - 0.035, colBot = 0.06;
   for (let i = 0; i < 5; i++) {
     const a = (i / 5) * Math.PI * 2 + 0.35;
     const arm = box(0.30, 0.028, 0.045, darkMetal, Math.cos(a) * 0.15, 0.05, Math.sin(a) * 0.15);
@@ -282,7 +286,7 @@ function makeChair() {
     caster.castShadow = true;
     g.add(caster);
   }
-  g.add(box(0.055, 0.34, 0.055, darkMetal, 0, 0.23, 0));
+  g.add(box(0.055, colTop - colBot, 0.055, darkMetal, 0, (colTop + colBot) / 2, 0));
   g.add(box(0.5, 0.07, 0.48, chairMat, 0, seatY, 0, 0.03));
   g.add(box(0.5, 0.012, 0.48, goldMat, 0, seatY - 0.04, 0));
   const back = box(0.42, 0.46, 0.06, chairMat, 0, seatY + 0.27, -0.235, 0.03);
@@ -464,11 +468,11 @@ function makePlaque(text, accent = '#e8c25c') {
 
 function makeKeyboard() {
   const g = new THREE.Group();
-  g.add(box(0.42, 0.014, 0.135, mat(0x11141a, 0.6, 0.25), 0, 0.007, 0, 0.005));
+  g.add(box(0.42, 0.014, 0.135, mat(0x272d38, 0.55, 0.25), 0, 0.007, 0, 0.005));
   const keyTex = canvasTexture(256, 96, (ctx, w, h) => {
-    ctx.fillStyle = '#11141a'; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#20262f'; ctx.fillRect(0, 0, w, h);
     for (let y = 0; y < 5; y++) for (let x = 0; x < 15; x++) {
-      ctx.fillStyle = '#20252e';
+      ctx.fillStyle = '#48505e';
       ctx.fillRect(6 + x * 16.4, 8 + y * 17, 13, 13);
     }
   });
@@ -704,56 +708,67 @@ const SCREEN = {
 };
 
 const DESK_Z = 1.30;      // centre of the worker desks
-const CHAR_Z = 1.98;      // hips of the seated worker
+// Desk surface, set from the seated body rather than the other way round: the hips solve to
+// 0.415-0.442 once the feet are flat on the floor, so the top sits about 25 cm above them.
+const DESK_TOP = 0.685;               // worker desk surface (top slab upper face)
+const DESK_H = DESK_TOP - 0.025;      // carcass height under the slab
+const KEY_TOP = DESK_TOP + 0.017;     // top of the keycaps
+const MOUSE_TOP = DESK_TOP + 0.040;   // top of the mouse shell
+const KB_Z = DESK_Z + 0.44;           // keyboard: 13 cm back from the near edge, where the hands fall
+const MS_Z = DESK_Z + 0.455;          // mouse, alongside it
+const TIP_FIX = 0.025;    // the scanned fingertip sits this far above its own tip marker
+const CHAR_Z = 1.91;      // hips of the seated worker: the chair pulled in until the torso is at the desk edge
 const WORKERS = [
-  { key: 'gemini', name: 'GEMINI', x: -4.2, model: 'q_Casual', accent: '#6f9dff' },
-  { key: 'grok', name: 'GROK', x: 0.0, model: 'q_w_Formal', accent: '#dfe4ec' },
-  { key: 'openrouter', name: 'OPENROUTER', x: 4.2, model: 'q_Casual2', accent: '#a98bff' },
+  { key: 'gemini', name: 'GEMINI', x: -4.2, model: 'ERIC', accent: '#6f9dff' },
+  { key: 'grok', name: 'GROK', x: 0.0, model: 'CARLA', accent: '#dfe4ec' },
+  { key: 'openrouter', name: 'OPENROUTER', x: 4.2, model: 'CLAUDIA', accent: '#a98bff' },
 ];
 
 const charSpecs = [];
 for (const wkr of WORKERS) {
-  const desk = makeDesk({ w: 2.35, d: 1.15, h: 0.75 });
+  const desk = makeDesk({ w: 2.35, d: 1.15, h: DESK_H });
   desk.position.set(wkr.x, 0, DESK_Z);
   scene.add(desk);
 
   const s = SCREEN[wkr.key];
-  const mon = makeMonitor({ w: 0.74, h: 0.45, tex: screenTexture(s), accent: s.accent });
-  mon.position.set(wkr.x, 1.06, DESK_Z - 0.34);
+  const mon = makeMonitor({ w: 0.74, h: 0.45, tex: makeSurface(wkr.key, { label: wkr.name, accent: s.accent, w: 1024, h: 640 }), accent: s.accent });
+  mon.position.set(wkr.x, DESK_TOP + 0.285, DESK_Z - 0.34);
   scene.add(mon);
 
   const kb = makeKeyboard();
-  kb.position.set(wkr.x - 0.06, 0.777, DESK_Z + 0.235);   // under the hands' measured rest position
+  kb.position.set(wkr.x - 0.04, DESK_TOP + 0.002, KB_Z);   // close to the desk edge, so the forearm lies down
   scene.add(kb);
   const mouse = makeMouse();
-  mouse.position.set(wkr.x - 0.26, 0.775, DESK_Z + 0.285);
+  mouse.position.set(wkr.x + 0.22, DESK_TOP, MS_Z);   // nearer the body: a mouse 30 cm out forces a wide elbow on the shorter-forearm rig
   scene.add(mouse);
+  mouseRigs.push({ name: wkr.name, mesh: mouse });
 
   const mug = makeMug();
-  mug.position.set(wkr.x + 0.86, 0.777, DESK_Z + 0.2);
+  mug.position.set(wkr.x + 0.86, DESK_TOP + 0.002, DESK_Z + 0.2);
   scene.add(mug);
 
   const nb = makeNotebook();
-  nb.position.set(wkr.x - 0.8, 0.777, DESK_Z + 0.28);
+  nb.position.set(wkr.x - 0.8, DESK_TOP + 0.002, DESK_Z + 0.28);
   nb.rotation.y = 0.2;
   scene.add(nb);
 
   const plaque = makePlaque(wkr.name, s.accent);
-  plaque.position.set(wkr.x, 0.665, DESK_Z + 0.585);
+  plaque.position.set(wkr.x, DESK_TOP - 0.11, DESK_Z + 0.585);
   plaque.rotation.x = -0.12;
   scene.add(plaque);
 
-  const chair = makeChair();
+  const chair = makeChair(0.345);
   chair.position.set(wkr.x, 0, CHAR_Z);
   chair.rotation.y = Math.PI;
   scene.add(chair);
+  chairRigs.push({ name: wkr.name, mesh: chair, seatTop: 0.345 });
 
   const tower = makeTower(0.82, (wkr.x + 4.2) / 8.4);
-  tower.position.set(wkr.x + 0.94, 0.775, DESK_Z - 0.10);   // on the desk top, beside the monitor
+  tower.position.set(wkr.x + 0.94, DESK_TOP, DESK_Z - 0.10);   // on the desk top, beside the monitor
   tower.rotation.y = -Math.PI / 2;                          // squared to the desk, glass toward the room
   scene.add(tower);
 
-  charSpecs.push({ x: wkr.x, y: 0, z: CHAR_Z, faceY: Math.PI, model: wkr.model, name: wkr.name, kind: 'worker' });
+  charSpecs.push({ x: wkr.x, y: 0, z: CHAR_Z, faceY: Math.PI, model: wkr.model, name: wkr.name, kind: 'worker', seatIx: charSpecs.length });
 }
 
 // ---------------------------------------------------------------- supervisor
@@ -769,26 +784,27 @@ scene.add(box(3.0, 0.24, 0.5, mat(0x101318, 0.72, 0.18), 0, 0.12, PLAT.z + PLAT.
 scene.add(box(3.0, 0.012, 0.52, goldMat, 0, 0.246, PLAT.z + PLAT.d / 2 + 0.25));
 
 const SUP_Z = -4.95;
-const supDesk = makeDesk({ w: 3.3, d: 1.25, h: 0.78 });
+const SUP_DESK_TOP = PLAT.h + 0.69;      // surface: about 25 cm above the seated hip, as on the worker desks
+const supDesk = makeDesk({ w: 3.3, d: 1.25, h: SUP_DESK_TOP - PLAT.h - 0.025 });
 supDesk.position.set(0, PLAT.h, SUP_Z + 0.9);
 scene.add(supDesk);
 
 const supMonL = makeMonitor({ w: 0.88, h: 0.53, tex: win11Texture(), accent: '#e8c25c' });
-supMonL.position.set(-1.18, PLAT.h + 1.10, SUP_Z + 1.20);
+supMonL.position.set(-1.18, SUP_DESK_TOP + 0.32, SUP_Z + 1.20);
 supMonL.rotation.y = Math.PI - 0.34;   // screen faces Nova, not the room
 scene.add(supMonL);
 
-const supMonR = makeMonitor({ w: 0.66, h: 0.40, tex: screenTexture({ title: 'WORKERS', accent: '#8fb0ff', kind: 'routes', subtitle: '3 online' }), accent: '#8fb0ff' });
-supMonR.position.set(1.12, PLAT.h + 1.06, SUP_Z + 1.16);
+const supMonR = makeMonitor({ w: 0.66, h: 0.40, tex: makeSurface('sup_workers', { kind: 'board', label: 'WORKERS', accent: '#8fb0ff', w: 1024, h: 512 }), accent: '#8fb0ff' });
+supMonR.position.set(1.12, SUP_DESK_TOP + 0.28, SUP_Z + 1.16);
 supMonR.rotation.y = Math.PI + 0.34;  // screen faces Nova, not the room
 scene.add(supMonR);
 
 const supKb = makeKeyboard();
-supKb.position.set(0, PLAT.h + 0.807, SUP_Z + 1.35);
+supKb.position.set(0, SUP_DESK_TOP + 0.002, SUP_Z + 0.20);
 scene.add(supKb);
 
 const supPlaque = makePlaque('NOVA', '#e8c25c');
-supPlaque.position.set(0, PLAT.h + 0.70, SUP_Z + 1.56);
+supPlaque.position.set(0, SUP_DESK_TOP - 0.11, SUP_Z + 1.56);
 supPlaque.scale.setScalar(1.2);
 supPlaque.rotation.x = -0.12;
 scene.add(supPlaque);
@@ -825,16 +841,18 @@ function animSign(ts) {
   sweepMesh.position.x = -1.6 + ((ts * 0.32) % 3.2);      // one pass every ~12 s
 }
 
-const supChair = makeChair();
-supChair.position.set(0, PLAT.h, SUP_Z);
+const NOVA_Z = SUP_Z - 0.17;            // hips behind the supervisor desk, knees just under its edge
+const supChair = makeChair(0.345);
+supChair.position.set(0, PLAT.h, NOVA_Z);
 scene.add(supChair);
+chairRigs.push({ name: 'NOVA', mesh: supChair, seatTop: 0.345 });
 
 const novaTower = makeTower(1.0, 0.5);
-novaTower.position.set(1.30, PLAT.h + 0.805, SUP_Z + 1.34);  // on her desk, right of the screens
+novaTower.position.set(1.30, SUP_DESK_TOP, SUP_Z + 1.34);  // on her desk, right of the screens
 novaTower.rotation.y = -Math.PI / 2;
 scene.add(novaTower);
 
-charSpecs.push({ x: 0, y: PLAT.h, z: SUP_Z, faceY: 0, model: 'q_Suit', name: 'NOVA', kind: 'super' });
+charSpecs.push({ x: 0, y: PLAT.h, z: NOVA_Z, faceY: 0, model: 'NOVA', name: 'NOVA', kind: 'super', seatIx: 3 });
 
 // pendant lamp over the supervisor desk
 const pendant = new THREE.Group();
@@ -853,37 +871,16 @@ scene.add(pendantLight);
 scene.add(box(0.02, 0.62, 0.02, darkMetal, 0, ROOM.h - 0.31, SUP_Z + 0.85));
 
 // big wall display behind the supervisor
-const wallTex = canvasTexture(2048, 900, (ctx, w, h) => {
-  ctx.fillStyle = '#06080c'; ctx.fillRect(0, 0, w, h);
-  ctx.strokeStyle = '#2b2413'; ctx.lineWidth = 6; ctx.strokeRect(12, 12, w - 24, h - 24);
-  ctx.fillStyle = '#e8c25c'; ctx.font = `bold 62px ${FONT}`;
-  ctx.fillText('NOVA', 70, 108);
-  ctx.fillStyle = '#586172'; ctx.font = `28px ${MONO}`;
-  ctx.fillText('supervisor · dispatching to 3 workers', 268, 103);
-  const rows = [['GEMINI', '#6f9dff', 'building landing page', 82], ['GROK', '#dfe4ec', 'drafting pricing copy', 64], ['OPENROUTER', '#a98bff', 'routing 3 providers', 91]];
-  rows.forEach((r, i) => {
-    const y = 200 + i * 150;
-    ctx.fillStyle = '#0a0e14'; ctx.fillRect(60, y, w - 120, 118);
-    ctx.strokeStyle = '#151a23'; ctx.lineWidth = 2; ctx.strokeRect(60, y, w - 120, 118);
-    ctx.beginPath(); ctx.arc(110, y + 59, 13, 0, 7); ctx.fillStyle = r[1]; ctx.fill();
-    ctx.fillStyle = '#eef2f8'; ctx.font = `bold 38px ${FONT}`;
-    ctx.fillText(r[0], 148, y + 50);
-    ctx.fillStyle = '#8b95a6'; ctx.font = `25px ${MONO}`;
-    ctx.fillText(r[2], 148, y + 90);
-    ctx.fillStyle = '#141a24'; ctx.fillRect(w - 660, y + 44, 460, 15);
-    ctx.fillStyle = r[1]; ctx.fillRect(w - 660, y + 44, 460 * r[3] / 100, 15);
-    ctx.fillStyle = '#eef2f8'; ctx.font = `bold 28px ${MONO}`;
-    ctx.fillText(r[3] + '%', w - 165, y + 61);
-  });
-  ctx.fillStyle = '#e8c25c'; ctx.font = `25px ${MONO}`;
-  ctx.fillText('3 agents online  ·  queue 2  ·  files 1', 62, h - 56);
-});
+const wallTex = makeSurface('wall', { kind: 'board', label: 'NOVA', accent: '#e8c25c', w: 2048, h: 900 });
 const wallScreen = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 2.0),
   new THREE.MeshStandardMaterial({ map: wallTex, emissiveMap: wallTex, emissive: 0xffffff, emissiveIntensity: 1.1, color: 0x000000, roughness: 1 }));
-wallScreen.position.set(-ROOM.w / 2 + 0.06, 1.95, -3.35);
-wallScreen.rotation.y = Math.PI / 2;
+// the board lives on the back wall, left of the sign, facing the room: the wide and Nova views both
+// look straight at it and nothing on Nova's desk stands in front of it
+wallScreen.position.set(-3.7, 2.35, -ROOM.d / 2 + 0.06);
+wallScreen.rotation.y = 0;
 scene.add(wallScreen);
-scene.add((() => { const f = box(0.05, 2.16, 4.76, mat(0x090a0d, 0.5, 0.3), -ROOM.w / 2 + 0.02, 1.95, -3.35); return f; })());
+drawBoard([SCREENS.gemini, SCREENS.grok, SCREENS.openrouter], { queue: 0, files: 0 });
+scene.add((() => { const f = box(4.76, 2.16, 0.05, mat(0x090a0d, 0.5, 0.3), -3.7, 2.35, -ROOM.d / 2 + 0.02); return f; })());
 const backWash = new THREE.PointLight(0xff9f4d, 2.2, 6, 2);
 practicals.push({ light: backWash, base: 2.2 });
 backWash.position.set(0, 3.1, -5.1);
@@ -987,6 +984,14 @@ for (const [x, z] of [[-7.0, -1.0], [7.0, -1.0]]) {
   practicals.push({ light: wl, base: 1.4 });
 }
 
+// ceiling fill: a soft upward wash so the top of a wide frame reads as a room, not a void
+for (const fx of [-4.6, 0, 4.6]) {
+  const cf = new THREE.PointLight(0xf3e6d2, 0.9, 8.0, 2);
+  cf.position.set(fx, 2.45, 0.4);
+  scene.add(cf);
+  practicals.push({ light: cf, base: 0.9 });
+}
+
 for (const wkr of WORKERS) {
   const l = new THREE.PointLight(0xffd6a0, 0.95, 7.5, 2);
   l.position.set(wkr.x, 3.05, DESK_Z + 0.35);
@@ -1015,13 +1020,16 @@ async function placeCharacter(spec) {
   const targetH = spec.kind === 'super' ? 1.80 : 1.76;
   root.scale.multiplyScalar(targetH / (b0.max.y - b0.min.y));
 
-  const KEY_PLANE_Y = 0.792;                 // top of the keycaps on the worker desks
-  const b = spec.kind === 'super' ? supervisorPose(root) : seatPose(root, { handY: KEY_PLANE_Y + 0.055 });
+  const KEY_PLANE_Y = KEY_TOP;               // top of the keycaps on the worker desks
+  const LEANS = [0.0, 0.0, 0.0];   // each worker sits a little differently
+  const b = spec.kind === 'super' ? supervisorPose(root) : seatPose(root, { handY: KEY_PLANE_Y + 0.055, lean: LEANS[spec.seatIx % LEANS.length] });
   const _bn = ['abdomen', 'torso', 'chest', 'head', 'upperarml', 'upperarmr', 'lowerarml', 'lowerarmr', 'handl', 'handr',
     'index2l', 'middle2l', 'ring2l', 'pinky2l', 'index2r', 'middle2r', 'ring2r', 'pinky2r'];
   const _base = {};
   for (const n of _bn) if (b[n]) _base[n] = b[n].rotation.clone();
-  movers.push({ b, base: _base, phase: movers.length * 1.73, kind: spec.kind, keyY: spec.kind === 'super' ? null : KEY_PLANE_Y });
+  movers.push({ b, base: _base, phase: movers.length * 1.73, kind: spec.kind, name: spec.name, model: spec.model,
+    keyY: spec.kind === 'super' ? null : KEY_PLANE_Y,
+    mouse: spec.kind === 'super' ? null : { x: spec.x - 0.30, y: DESK_TOP, z: DESK_Z + 0.285 } });
 
   const ext = boneExtents(root);
   const feetMin = Math.min(...ext.feet.map(v => v.y));
@@ -1034,6 +1042,521 @@ async function placeCharacter(spec) {
   holder.rotation.y = spec.faceY;
   holder.updateMatrixWorld(true);
   scene.add(holder);
+  if (spec.kind === 'super') {
+    // ---- Nova: the same seated and elbow solve as the workers, on the platform ----
+    const GROUND = spec.y || 0;                        // the platform top, not the room floor
+    const PN = k => (b[k] ? new THREE.Vector3().setFromMatrixPosition(b[k].matrixWorld) : null);
+    const ANK = 0.045;
+    const shins = ['l', 'r'].map(sd => {
+      const u = PN('upperleg' + sd), l = PN('lowerleg' + sd), f = PN('foot' + sd);
+      return (u && l && f) ? ANK + l.distanceTo(f) : null;
+    }).filter(v => v != null);
+    const hips = ['l', 'r'].map(sd => PN('upperleg' + sd)).filter(Boolean);
+    if (shins.length && hips.length) {
+      const wantHipY = GROUND + Math.min(...shins);
+      const hipNow = Math.min(...hips.map(v => v.y));
+      const d2 = hipNow - wantHipY;
+      if (Math.abs(d2) > 0.004) { holder.position.y -= d2; holder.updateMatrixWorld(true); }
+      const cr = chairRigs.find(c => c.name === spec.name);
+      if (cr) cr.mesh.position.y = (wantHipY - 0.085) - cr.seatTop;
+      INFO.legs = INFO.legs || [];
+      INFO.legs.push({ who: spec.name, hipY: +hipNow.toFixed(3), wantHipY: +wantHipY.toFixed(3), drop: +d2.toFixed(3) });
+    }
+    for (const sd of ['l', 'r']) {
+      const up = b['upperleg' + sd], lo = b['lowerleg' + sd], ft = b['foot' + sd], te = b['foot' + sd + '_end'];
+      if (!up || !lo || !ft) continue;
+      const sgn = sd === 'l' ? -1 : 1;
+      aimBone(up, lo, new THREE.Vector3(sgn * 0.10, 0, -1).normalize());
+      aimBone(lo, ft, new THREE.Vector3(0, -1, 0));
+      if (te) aimBone(ft, te, new THREE.Vector3(sgn * 0.05, 0, -1).normalize());
+      up.updateMatrixWorld(true);
+    }
+    holder.updateMatrixWorld(true);
+    // hands: forearms along her desk with the palms down on it. She faces +z, so the desk is on
+    // the +z side of her body and every direction here is the mirror of the workers' solve.
+    const wrists = {}, targets = {};
+    for (const sd of ['l', 'r']) {
+      // he faces +z, so his left arm is on the world +x side: the sign is the mirror of the workers'
+      const sgn = sd === 'l' ? 1 : -1;
+      // wrists a little inboard of the shoulder, fingers gathered and relaxed the way the
+      // workers' hands sit, then the whole hand dropped until the fingertips reach the desk
+      const T = [spec.x + sgn * 0.30, SUP_DESK_TOP + 0.055, spec.z + 0.32];
+      targets[sd] = T;
+      const dirH = new THREE.Vector3(sgn * 0.05, -0.30, 0.95).normalize();
+      const BENDS = [0.10, 0.30, 0.24];
+      const shape = (target) => {
+        const r = placeHand(b, sd, { target, dir: dirH.toArray(), up: [0, 1, 0], elbowDrop: 0.05 });
+        if (!r) return null;
+        const PB = k => (b[k] ? new THREE.Vector3().setFromMatrixPosition(b[k].matrixWorld) : null);
+        const mid1 = PB('middle1' + sd);
+        for (const f of ['index', 'middle', 'ring', 'pinky']) {
+          const f1 = PB(f + '1' + sd);
+          if (!f1 || !mid1) continue;
+          const g = mid1.clone().sub(f1);
+          const gather = g.lengthSq() > 1e-8 ? g.normalize().toArray() : null;
+          curlFinger(b, f, sd, dirH.toArray(), r.axis, BENDS, gather);
+        }
+        const tip = PB('middle4' + sd);
+        return { r, tipY: tip ? tip.y : null };
+      };
+      let res = shape(T);
+      if (res && res.tipY != null) {
+        const gap = res.tipY - (SUP_DESK_TOP + 0.004);
+        if (Math.abs(gap) > 0.006) res = shape([T[0], T[1] - gap, T[2]]) || res;
+      }
+      if (res && res.r.wrist) wrists[sd] = [+res.r.wrist.x.toFixed(3), +res.r.wrist.y.toFixed(3), +res.r.wrist.z.toFixed(3)];
+      holder.updateMatrixWorld(true);
+    }
+    INFO.hands = INFO.hands || [];
+    const _P2 = k => (b[k] ? new THREE.Vector3().setFromMatrixPosition(b[k].matrixWorld) : null);
+    const _f3 = v => (v ? [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)] : null);
+    INFO.hands.push({ who: spec.name, deskTop: +SUP_DESK_TOP.toFixed(3), wrists, targets,
+      arm: { typing: { shoulder: _f3(_P2('upperarml')), elbow: _f3(_P2('lowerarml')), wrist: _f3(_P2('handl')) },
+             mouse: { shoulder: _f3(_P2('upperarmr')), elbow: _f3(_P2('lowerarmr')), wrist: _f3(_P2('handr')) } },
+      keyTips: { l: _f3(_P2('index4l')), r: _f3(_P2('index4r')) } });
+    INFO.nova = { desk: +SUP_DESK_TOP.toFixed(3), z: +spec.z.toFixed(2) };
+  }
+
+  if (spec.kind !== 'super') {
+    // Hands are posed by target, not by eye. The mouse is on the -x side of the desk, so the hand
+    // with the smaller world x is the mouse hand whatever the rig calls it.
+    // side is decided by the SHOULDER bones, which are unambiguous: the arm with the larger
+    // world x is the character's right arm (he faces -z), and the mouse sits on that side
+    const xL = new THREE.Vector3().setFromMatrixPosition(b.upperarml.matrixWorld).x;
+    const xR = new THREE.Vector3().setFromMatrixPosition(b.upperarmr.matrixWorld).x;
+    // the character faces -z, so his right hand is on +x: the mouse sits on +x and the hand with
+    // the larger world x holds it. Anything else crosses the arms.
+    const mSide = xL > xR ? 'l' : 'r';
+    const tSide = mSide === 'l' ? 'r' : 'l';
+    // placeHand lands the wrist about 100 mm to the -x of the target it is given (measured on both
+    // hands of all three rigs), so both targets carry that correction: the fingertips end up over
+    // the middle of the keys and the palm over the mouse.
+    const kx = spec.x + 0.066, mx = spec.x + 0.32, mz = MS_Z;
+    // ---- seat and desk solve, from this rig's own bone lengths ----
+    // A seated typist's upper arm hangs straight down with the elbow level with the desk, and the
+    // forearm lies along the desk. So the shoulder sits one upper-arm above the desk top.
+    const _P = k => (b[k] ? new THREE.Vector3().setFromMatrixPosition(b[k].matrixWorld) : null);
+    const ARM = {};
+    for (const sd of ['l', 'r']) {
+      const u = _P('upperarm' + sd), e = _P('lowerarm' + sd), w = _P('hand' + sd);
+      if (u && e && w) ARM[sd] = { L1: u.distanceTo(e), L2: e.distanceTo(w) };
+    }
+    const armT = ARM[tSide] || ARM.l || { L1: 0.28, L2: 0.25 };
+    const shNow = _P('upperarm' + tSide) || _P('upperarml');
+    const wantShoulderY = DESK_TOP - 0.024 + armT.L1;   // the elbow sits two centimetres under the desk top
+    const dy = Math.max(-0.14, Math.min(0.34, wantShoulderY - shNow.y));
+    if (Math.abs(dy) > 0.004) {
+      holder.position.y += dy;
+      holder.updateMatrixWorld(true);
+    }
+    holder.updateMatrixWorld(true);
+    // ---- legs: a seated body has to reach the floor ----
+    // Thighs horizontal and shins vertical put the hips exactly one shin above the ankles, so a rig
+    // only reaches the floor if its hips sit that high. Where the desk solve left the body higher
+    // than that, the body comes down (and the chair with it) instead of the legs stretching.
+    const ANKLE_CLEAR = 0.045;                       // ankle bone above the sole
+    const legLen = (sd) => {
+      const u = _P('upperleg' + sd), l = _P('lowerleg' + sd), f = _P('foot' + sd);
+      return (u && l && f) ? { L1: u.distanceTo(l), L2: l.distanceTo(f) } : null;
+    };
+    const LL = { l: legLen('l'), r: legLen('r') };
+    const shins = ['l', 'r'].filter(s2 => LL[s2]).map(s2 => ANKLE_CLEAR + LL[s2].L2);
+    const hipPts = ['l', 'r'].map(s2 => _P('upperleg' + s2)).filter(Boolean);
+    if (shins.length && hipPts.length) {
+      const wantHipY = Math.min(...shins);
+      const hipNow = Math.min(...hipPts.map(v => v.y));
+      const drop = hipNow - wantHipY;          // + lowers the body, - lifts it: the feet are the hard constraint
+      if (Math.abs(drop) > 0.004) {
+        holder.position.y -= drop;
+        holder.updateMatrixWorld(true);
+      }
+      const crl = chairRigs.find(c => c.name === spec.name);
+      if (crl) crl.mesh.position.y = (wantHipY - 0.085) - crl.seatTop;
+      INFO.legs = INFO.legs || [];
+      INFO.legs.push({ who: spec.name, thigh: +(LL.l ? LL.l.L1 : 0).toFixed(3), shinL: +(LL.l ? LL.l.L2 : 0).toFixed(3),
+        shinR: +(LL.r ? LL.r.L2 : 0).toFixed(3), hipY: +hipNow.toFixed(3), wantHipY: +wantHipY.toFixed(3),
+        drop: +drop.toFixed(3) });
+    }
+
+    INFO.seat = INFO.seat || [];
+    INFO.seat.push({ who: spec.name, upperArm: +armT.L1.toFixed(3), foreArm: +armT.L2.toFixed(3),
+      shoulderY: +(shNow.y + dy).toFixed(3), shoulderAboveDesk: +(shNow.y + dy - DESK_TOP).toFixed(3),
+      seatRaise: +dy.toFixed(3) });
+
+    const tSign = -(new THREE.Vector3().setFromMatrixPosition(b['upperarm' + tSide].matrixWorld).x > spec.x ? 1 : -1);
+    const mSign = -(new THREE.Vector3().setFromMatrixPosition(b['upperarm' + mSide].matrixWorld).x > spec.x ? 1 : -1);
+    const tSgn = tSign, mSgn = mSign;
+
+    // Calibrate the seat from this skeleton's own arm length: if the wrists would have to stretch
+    // to reach the keys, move the whole body closer to the desk instead of leaning the shoulders
+    // forward. Each rig lands where its own arms want it.
+    {
+      const armLen = (side) => {
+        const u = b['upperarm' + side], l = b['lowerarm' + side], h = b['hand' + side];
+        if (!u || !l || !h) return 0;
+        const P = (x) => new THREE.Vector3().setFromMatrixPosition(x.matrixWorld);
+        return P(u).distanceTo(P(l)) + P(l).distanceTo(P(h));
+      };
+      const sh = new THREE.Vector3().setFromMatrixPosition(b['upperarm' + tSide].matrixWorld);
+      const reach = Math.min(armLen(tSide), armLen(mSide)) || 0.55;
+      const want = 0.78 * reach;                       // a bent elbow, not a straight arm
+      const got = Math.hypot(kx - sh.x, (DESK_TOP + 0.038) - sh.y, (DESK_Z + 0.330) - sh.z);
+      const dz = Math.max(-0.14, Math.min(0.14, got - want));
+      if (dz > 0.004) {
+        // the body moves back to reach the keys, so the chair has to move with it or the
+        // character ends up sitting off the front edge of their own seat
+        holder.position.z -= dz;
+        holder.updateMatrixWorld(true);
+        const crz = chairRigs.find(c => c.name === spec.name);
+        if (crz) crz.mesh.position.z -= dz;
+      }
+      INFO.chars.push({ calibrate: spec.name, reach: +reach.toFixed(3), want: +want.toFixed(3), got: +got.toFixed(3), dz: +dz.toFixed(3) });
+    }
+
+    // ---- legs, in the frame the body finally sits in ----
+    // Thigh horizontal with a slight outward splay, shin straight down, sole flat on the floor and
+    // the foot under the knee. Aimed directly rather than IK'd, so the knee cannot end up behind
+    // the hip or off to one side.
+    for (const sd of ['l', 'r']) {
+      const up = b['upperleg' + sd], lo = b['lowerleg' + sd], ft = b['foot' + sd], te = b['foot' + sd + '_end'];
+      if (!up || !lo || !ft) continue;
+      const sgn = sd === 'l' ? -1 : 1;
+      aimBone(up, lo, new THREE.Vector3(sgn * 0.10, 0.0, -1).normalize());
+      aimBone(lo, ft, new THREE.Vector3(0, -1, 0));
+      if (te) aimBone(ft, te, new THREE.Vector3(sgn * 0.05, 0, -1).normalize());   // sole dead flat
+      up.updateMatrixWorld(true);
+    }
+    holder.updateMatrixWorld(true);
+
+    // Hands are built from the skeleton's own finger bones: the wrist is placed, then every
+    // finger joint is curled by its own amount. The wrist height is then solved so the fingertips
+    // land on the key plane instead of hovering or sinking into it.
+    // Hands are solved to contact, not to a height above a surface. The wrist is placed from the
+    // desk geometry, then each finger is curled until its own fingertip sits on the surface it is
+    // meant to touch. A fingertip cannot end up floating, because the curl is searched against the
+    // surface height itself rather than set by a fixed bend.
+    const FINGERS4 = ['index', 'middle', 'ring', 'pinky'];
+    const BEND = {
+      index: [0.12, 0.34, 0.30], middle: [0.10, 0.32, 0.30], ring: [0.12, 0.34, 0.30],
+      pinky: [0.14, 0.36, 0.30], thumb: [0.16, 0.26, 0.18],
+    };
+    const tipOf = (f, side) => {
+      const v = b[f + '4' + side];
+      return v ? new THREE.Vector3().setFromMatrixPosition(v.matrixWorld) : null;
+    };
+    const tipY = (f, side) => { const p = tipOf(f, side); return p ? p.y : null; };
+
+    // Curl one finger onto `plane`. Which way round the curl axis points is a property of the
+    // hand, so both directions are searched and the one whose fingertip reaches the surface wins.
+    const solveFinger = (f, side, dir, ax, plane) => {
+      let best = { k: 0, axis: ax, d: Infinity };
+      for (const sg of [1, -1]) {
+        const axis = sg > 0 ? ax : ax.clone().negate();
+        for (let i = 0; i <= 26; i++) {
+          const k = i * 0.11;
+          curlFinger(b, f, side, dir, axis, BEND[f].map(v => v * k));
+          holder.updateMatrixWorld(true);
+          const y = tipY(f, side);
+          if (y == null) break;
+          const d = Math.abs(y - plane);
+          if (d < best.d) best = { k, axis, d };
+        }
+      }
+      curlFinger(b, f, side, dir, best.axis, BEND[f].map(v => v * best.k));
+      holder.updateMatrixWorld(true);
+    };
+
+    // Place one hand: wrist first, then lift it until no straight finger hangs below its surface,
+    // then curl every finger onto that surface. The seat is never touched, only the hand.
+    const poseHand = (side, target, dir, planes) => {
+      const t = target.slice();
+      const sign = side === tSide ? tSgn : mSgn;
+      let r = null;
+      // A hand placed from a direction alone can land rolled, with the knuckle line tilted and the
+      // little finger left hanging high above the surface. Measure the knuckle line and roll the
+      // hand about its own forward axis until that line is level.
+      const handBone = b['hand' + side];
+      const knuckleTilt = () => {
+        const a = b['index1' + side], c = b['pinky1' + side];
+        if (!a || !c) return 0;
+        const pa = new THREE.Vector3().setFromMatrixPosition(a.matrixWorld);
+        const pc = new THREE.Vector3().setFromMatrixPosition(c.matrixWorld);
+        const d = pc.sub(pa);
+        return Math.atan2(d.y, Math.hypot(d.x, d.z));
+      };
+      const rollBy = (ang) => {
+        if (!handBone || !handBone.parent) return;
+        const axis = new THREE.Vector3(...dir).normalize();
+        const q = new THREE.Quaternion().setFromAxisAngle(axis, ang);
+        const wq = handBone.getWorldQuaternion(new THREE.Quaternion());
+        const pq = handBone.parent.getWorldQuaternion(new THREE.Quaternion());
+        handBone.quaternion.copy(pq.invert().multiply(q.multiply(wq)));
+        handBone.updateMatrixWorld(true);
+        holder.updateMatrixWorld(true);
+      };
+      const levelHand = () => {
+        const t0 = knuckleTilt();
+        if (Math.abs(t0) < 0.02) return;
+        for (const sg of [-1, 1]) {
+          rollBy(sg * t0);
+          if (Math.abs(knuckleTilt()) < 0.02) return;
+          rollBy(-sg * t0);
+        }
+      };
+      for (let pass = 0; pass < 3; pass++) {
+        r = placeHand(b, side, { target: t, dir, up: [0, 1, 0], pole: [0.16 * sign, 1, 0.05] });
+        holder.updateMatrixWorld(true);
+        if (!r) return null;
+        levelHand();
+        for (const f of FINGERS4) curlFinger(b, f, side, dir, r.axis, [0, 0, 0]);
+        curlFinger(b, 'thumb', side, dir, r.axis, [0, 0, 0]);
+        holder.updateMatrixWorld(true);
+        let need = 0;
+        for (const f of FINGERS4) {
+          const y = tipY(f, side);
+          if (y != null) need = Math.max(need, planes[f] + 0.010 - y);
+        }
+        if (need <= 0.001) break;
+        t[1] += need;
+      }
+      const ax = r.axis.clone().negate();
+      for (const f of FINGERS4) solveFinger(f, side, dir, ax, planes[f]);
+      solveFinger('thumb', side, dir, ax, planes.thumb);
+      // a finger the bend search could not bring down is aimed straight at the surface instead,
+      // which pulls the whole chain onto it rather than leaving the fingertip short
+      for (const f of FINGERS4) {
+        for (let it = 0; it < 4; it++) {
+          const p = tipOf(f, side);
+          if (!p || p.y <= planes[f] + 0.006) break;
+          aimFingerAt(b, f, side, [p.x, planes[f] + 0.002, p.z]);
+          holder.updateMatrixWorld(true);
+        }
+      }
+      holder.updateMatrixWorld(true);
+      return r;
+    };
+
+    // Hands are shaped, then the wrist is solved to the surface. Every finger is curved through all
+    // three joints with the same profile - knuckle lifted, middle joint bent, tip coming down - and
+    // the fingers gather toward the middle of the hand instead of splaying. The wrist height is then
+    // found by bisection so the lowest fingertip rests exactly on the plane it types on.
+    const gatherFinger = (f, side, ang, meanX) => {
+      const j1 = b[f + '1' + side];
+      if (!j1 || !j1.parent) return;
+      // converge sideways about the palm normal: pick the sign that moves this fingertip
+      // toward the middle of the hand, so the fan closes without lifting the outer fingers
+      const before = tipOf(f, side);
+      const axis = new THREE.Vector3(0, 1, 0);
+      const wq0 = j1.getWorldQuaternion(new THREE.Quaternion());
+      const pq = j1.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
+      const apply = (a) => {
+        const q = new THREE.Quaternion().setFromAxisAngle(axis, a);
+        j1.quaternion.copy(pq.clone().multiply(q.multiply(wq0.clone())));
+        j1.updateMatrixWorld(true);
+      };
+      apply(0.06);
+      const after = tipOf(f, side);
+      const sgn = (before && after && Math.abs(after.x - meanX) < Math.abs(before.x - meanX)) ? 1 : -1;
+      apply(0.06 * sgn * (ang / 0.06));
+      j1.updateMatrixWorld(true);
+    };
+    const shapeHand = (side, target, dir, curve, splay, thumbAt, pole, frame) => {
+      const r = placeHand(b, side, { target, dir, up: [0, 1, 0], elbowDrop: 0.05 });
+      if (!r) return null;
+      holder.updateMatrixWorld(true);
+      const hand = b['hand' + side];
+      if (!hand || !hand.parent) return r;
+      const wrist = new THREE.Vector3().setFromMatrixPosition(hand.matrixWorld);
+      for (const f of FINGERS4) curlFinger(b, f, side, dir, r.axis, [0, 0, 0]);
+      holder.updateMatrixWorld(true);
+      const mt = tipOf('middle', side), it = tipOf('index', side), pt = tipOf('pinky', side);
+      if (!mt || !it || !pt) return r;
+      let ax = r.axis.clone().negate();
+      // Put the hand's own frame onto a target frame, measured from the rig rather than assumed:
+      // Y = wrist to middle tip (the finger axis), X = pinky base to index base (across the
+      // knuckles). Forcing both of those onto a target leaves the palm normal - the third axis -
+      // vertical, which is what makes a hand sit on a flat surface instead of standing on edge.
+      const alignHand = (dirT) => {
+        const hand = b['hand' + side], i1 = b['index1' + side], p1 = b['pinky1' + side];
+        const mt = tipOf('middle', side);
+        if (!hand || !i1 || !p1 || !mt) return null;
+        holder.updateMatrixWorld(true);
+        const wr = new THREE.Vector3().setFromMatrixPosition(hand.matrixWorld);
+        const a = mt.clone().sub(wr).normalize();
+        const ac = new THREE.Vector3().setFromMatrixPosition(i1.matrixWorld)
+          .sub(new THREE.Vector3().setFromMatrixPosition(p1.matrixWorld));
+        ac.sub(a.clone().multiplyScalar(ac.dot(a)));
+        if (ac.length() < 1e-6) return null;
+        ac.normalize();
+        const A = new THREE.Matrix4().makeBasis(ac, a, new THREE.Vector3().crossVectors(ac, a));
+        const Yd = new THREE.Vector3(...dirT).normalize();
+        const Xd = new THREE.Vector3().crossVectors(Yd, new THREE.Vector3(0, 1, 0)).normalize();
+        if (Xd.dot(ac) < 0) Xd.negate();                       // keep the hand's own handedness
+        const Zd = new THREE.Vector3().crossVectors(Xd, Yd).normalize();
+        const Ai = new THREE.Matrix4().copy(A).invert();
+        const Bm = new THREE.Matrix4().makeBasis(Xd.clone(), Yd.clone(), Zd.clone());
+        const R = new THREE.Matrix4().multiplyMatrices(Bm, Ai);
+        const wq = hand.getWorldQuaternion(new THREE.Quaternion());
+        const pq = hand.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
+        const qR = new THREE.Quaternion().setFromRotationMatrix(R);
+        hand.quaternion.copy(pq.multiply(qR.multiply(wq)));
+        hand.updateMatrixWorld(true);
+        return Xd;
+      };
+      if (frame) {
+        const Xd = alignHand(dir);
+        if (!Xd) return r;
+        // curl axis: across the knuckles; pick the sign that carries the fingertips down toward
+        // the surface instead of up off it
+        const probe = tipOf('middle', side);
+        curlFinger(b, 'middle', side, dir, Xd.clone(), [0.30, 0, 0]);
+        holder.updateMatrixWorld(true);
+        const after = tipOf('middle', side);
+        ax = (probe && after && after.y < probe.y) ? Xd.clone() : Xd.clone().negate();
+        curlFinger(b, 'middle', side, dir, ax, [0, 0, 0]);
+        holder.updateMatrixWorld(true);
+      }
+      for (const f of FINGERS4) curlFinger(b, f, side, dir, ax, [0, 0, 0]);
+      holder.updateMatrixWorld(true);
+      const tips0 = FINGERS4.map(f => tipOf(f, side)).filter(Boolean);
+      const meanX = tips0.length ? tips0.reduce((a, v) => a + v.x, 0) / tips0.length : 0;
+      for (const f of FINGERS4) {
+        if (splay && splay[f]) { gatherFinger(f, side, splay[f], meanX); holder.updateMatrixWorld(true); }
+        curlFinger(b, f, side, dir, ax, curve[f] || curve.default);
+        holder.updateMatrixWorld(true);
+      }
+      // roll the forearm so its twist matches the hand: a big twist between the two is what
+      // stretches the shirt cuff into a white patch at the wrist
+      const lo = b['lowerarm' + side];
+      if (lo && lo.parent) {
+        const el = new THREE.Vector3().setFromMatrixPosition(lo.matrixWorld);
+        const wr2 = new THREE.Vector3().setFromMatrixPosition(hand.matrixWorld);
+        const axA = wr2.clone().sub(el).normalize();
+        const hwq = hand.getWorldQuaternion(new THREE.Quaternion());
+        const lwq = lo.getWorldQuaternion(new THREE.Quaternion());
+        const proj = (v) => v.clone().sub(axA.clone().multiplyScalar(v.dot(axA))).normalize();
+        const a = proj(new THREE.Vector3(1, 0, 0).applyQuaternion(lwq));
+        const c = proj(new THREE.Vector3(1, 0, 0).applyQuaternion(hwq));
+        let ang = a.angleTo(c);
+        if (new THREE.Vector3().crossVectors(a, c).dot(axA) < 0) ang = -ang;
+        const q = new THREE.Quaternion().setFromAxisAngle(axA, ang);
+        const pq = lo.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
+        lo.quaternion.copy(pq.multiply(q.multiply(lwq)));
+        lo.updateMatrixWorld(true);
+        const pq2 = hand.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
+        hand.quaternion.copy(pq2.multiply(hwq));
+        hand.updateMatrixWorld(true);
+        // the rig carries its own forearm twist bone, and the sleeve is weighted to it: roll it the
+        // same way or the shirt cuff stays twisted into a stretched white patch at the wrist
+        const tw = b['lowerarm_twist' + side];
+        if (tw && tw.parent) {
+          const twq = tw.getWorldQuaternion(new THREE.Quaternion());
+          const tpq = tw.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
+          tw.quaternion.copy(tpq.multiply(q.clone().multiply(twq)));
+          tw.updateMatrixWorld(true);
+          // the twist bone carries the hand: re-seat the hand's world orientation after the roll,
+          // otherwise the forearm twist silently rotates the whole hand off its target frame
+          const pq4 = hand.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
+          hand.quaternion.copy(pq4.multiply(hwq.clone()));
+          hand.updateMatrixWorld(true);
+        }
+      }
+      // the curls moved the middle tip, which nudges the measured finger axis: realign so the palm
+      // is flat again, and keep the thumb anchored to the hand it is attached to
+      if (frame) alignHand(dir);
+      // the thumb: aim it forward and in, then solve its root joint about the curl axis until the
+      // tip comes down onto the surface. Aiming alone leaves it standing up off the hand.
+      if (thumbAt) {
+        const j = b['thumb1' + side];
+        const i1 = b['index1' + side], p1b = b['pinky1' + side], i2 = b['index2' + side];
+        if (j && j.parent && i1 && p1b && i2) {
+          const P = (o) => new THREE.Vector3().setFromMatrixPosition(o.matrixWorld);
+          // the thumb lies forward along the side of the index, tip level with its middle joint
+          const acU = P(i1).sub(P(p1b)).normalize();
+          const T = P(i2).add(acU.multiplyScalar(0.025)).add(new THREE.Vector3(0, -0.008, 0));
+          const dirV = new THREE.Vector3(...dir).normalize();
+          const wq0 = j.getWorldQuaternion(new THREE.Quaternion());
+          const pq0 = j.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
+          const qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
+          const set = (a, bAng) => {
+            qa.setFromAxisAngle(ax, a);
+            qb.setFromAxisAngle(dirV, bAng);
+            j.quaternion.copy(pq0.clone().multiply(qb.multiply(qa).multiply(wq0)));
+            j.updateMatrixWorld(true);
+          };
+          let best = { a: 0, b: 0, d: Infinity };
+          for (let i = -8; i <= 8; i++) {
+            for (let k = -8; k <= 8; k++) {
+              set(i * 0.11, k * 0.11);
+              const p = tipOf('thumb', side);
+              if (!p) continue;
+              const d = p.distanceTo(T);
+              if (d < best.d) best = { a: i * 0.11, b: k * 0.11, d };
+            }
+          }
+          set(best.a, best.b);
+        }
+      }
+      return r;
+    };
+
+    // keyboard hand: laid along the keys, fingers curved and gathered, thumb on the space bar
+    {
+      const dir = [0.02 * tSgn, -0.342, -0.940];     // the hand comes down to the keys at about 20 degrees
+      const plane = KEY_TOP - 0.004 - TIP_FIX;      // marker sits above the flesh: aim it into the caps
+      const D = Math.PI / 180;
+      const curve = { index: [18 * D, 50 * D, 25 * D], middle: [18 * D, 50 * D, 25 * D], ring: [18 * D, 50 * D, 25 * D], pinky: [20 * D, 52 * D, 26 * D] };
+      const splay = { index: -0.05, middle: -0.015, ring: -0.02, pinky: -0.06 };  // 2-3 degrees of spread
+      const thumbAt = [kx + 0.062 * tSgn, plane - 0.017, KB_Z + 0.008];
+      const pole = [0.16 * tSgn, 1, 0.05];
+      let hi = KEY_TOP + 0.075, lo = KEY_TOP - 0.045;      // hi = wrist high (tips high), lo = low
+      const lowest = () => Math.min(...FINGERS4.map(f => { const p = tipOf(f, tSide); return p ? p.y : Infinity; }));
+      for (let it = 0; it < 7; it++) {
+        const mid = (hi + lo) / 2;
+        shapeHand(tSide, [kx, mid, KB_Z + 0.062], dir, curve, splay, thumbAt, pole, true);
+        if (lowest() > plane) hi = mid; else lo = mid;
+      }
+      shapeHand(tSide, [kx, (hi + lo) / 2, KB_Z + 0.062], dir, curve, splay, thumbAt, pole, true);
+    }
+
+    // mouse hand: relaxed, fingers draping over the front and sides, index along the button,
+    // thumb against the left side of the mouse
+    {
+      // the mouse hand is not solved to a fingertip: the heel of the palm rests on the desk and the
+      // palm rides over the back of the mouse, so the wrist sits just above the desk and the hand
+      // rises gently to the knuckles. The fingers then fall relaxed over the buttons.
+      const mdir = [0.02 * mSgn, 0.34, -0.940];
+      const mcurve = { index: [0.30, 0.62, 0.40], middle: [0.32, 0.64, 0.42], ring: [0.34, 0.66, 0.44], pinky: [0.36, 0.68, 0.46] };
+      const msplay = { index: 0.06, middle: 0.02, ring: 0.06, pinky: 0.14 };
+      const mthumb = [mx - 0.052, MOUSE_TOP - 0.014, mz + 0.030];
+      shapeHand(mSide, [mx, MOUSE_TOP - 0.019, mz + 0.095], mdir, mcurve, msplay, mthumb, [0.16 * mSgn, 1, 0.05], true);
+    }
+    INFO.hands = INFO.hands || [];
+    const hrec = { who: spec.name, keyTop: KEY_TOP, mouseTop: MOUSE_TOP, keyTips: {}, mouseTips: {} };
+    for (const f of FINGERS4) { const p = tipOf(f, tSide); if (p) hrec.keyTips[f] = [+p.x.toFixed(3), +p.y.toFixed(3), +p.z.toFixed(3)]; }
+    for (const f of FINGERS4) { const p = tipOf(f, mSide); if (p) hrec.mouseTips[f] = [+p.x.toFixed(3), +p.y.toFixed(3), +p.z.toFixed(3)]; }
+    INFO.hands.push(hrec);
+    {
+      const P = (n) => (b[n] ? new THREE.Vector3().setFromMatrixPosition(b[n].matrixWorld) : null);
+      const sd = mSide, ts = tSide;
+      const sh = P('upperarm' + ts), el = P('lowerarm' + ts), wr = P('hand' + ts);
+      const shR = P('upperarm' + sd), elR = P('lowerarm' + sd), wrR = P('hand' + sd);
+      const f3 = (v) => v ? [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)] : null;
+      hrec.arm = {
+        deskTop: +DESK_TOP.toFixed(3),
+        typing: { shoulder: f3(sh), elbow: f3(el), wrist: f3(wr) },
+        mouse: { shoulder: f3(shR), elbow: f3(elR), wrist: f3(wrR) },
+        shoulderToWristHorizontal: sh && wr ? +Math.hypot(wr.x - sh.x, wr.z - sh.z).toFixed(3) : null,
+        chain: { shoulderBone: f3(P('shoulder' + ts)), upperarm: f3(P('upperarm' + ts)), lowerarm: f3(P('lowerarm' + ts)), hand: f3(P('hand' + ts)) },
+      };
+    }
+    const _base2 = {};
+    const _bn2 = ['abdomen', 'torso', 'chest', 'head', 'upperarml', 'upperarmr', 'lowerarml', 'lowerarmr', 'handl', 'handr',
+      'index2l', 'middle2l', 'ring2l', 'pinky2l', 'index2r', 'middle2r', 'ring2r', 'pinky2r'];
+    for (const n of _bn2) if (b[n]) _base2[n] = b[n].rotation.clone();
+    const mv = movers[movers.length - 1];
+    if (mv && mv.b === b) { mv.base = _base2; mv.mouseSide = mSide; }
+  }
 
   INFO.chars.push({
     name: spec.name, model: spec.model, x: spec.x, z: spec.z,
@@ -1051,39 +1574,71 @@ async function placeCharacter(spec) {
 const _tipY = new THREE.Vector3();
 const FINGERS = [['index2l', 0.0], ['middle2l', 0.55], ['ring2l', 1.1], ['pinky2l', 1.65],
                  ['index2r', 0.28], ['middle2r', 0.83], ['ring2r', 1.38], ['pinky2r', 1.93]];
+
+// Keystroke schedule: twelve strokes on a loop, each finger with its own place in the order and
+// its own gap, so the rhythm reads as typing rather than a metronome.
+const PAT = [0, 2, 1, 3, 1, 0, 2, 1, 3, 2, 0, 1];
+const STK = 0.235, TAP = 0.30;
+function typingAmount(ts, phase, i) {
+  const base = ts / STK + phase;
+  const k0 = Math.floor(base);
+  let a = 0;
+  for (let d = -2; d <= 2; d++) {
+    const k = k0 + d;
+    const idx = ((k % PAT.length) + PAT.length) % PAT.length;
+    if (PAT[idx] !== i) continue;
+    const local = (base - k) * STK;
+    if (local < 0 || local > TAP) continue;
+    a = Math.max(a, Math.pow(Math.sin(Math.PI * local / TAP), 0.6));
+  }
+  return a;
+}
+
 function animOffice(ts) {
   animSign(ts);
   for (const m of movers) {
     const p = m.phase, b = m.b, base = m.base;
-    const breath = Math.sin(ts * 1.05 + p) * 0.011;
+    // every character runs at its own speed and phase, so no two bodies move on the same beat
+    const sp = m.sp || 1, t1 = ts * sp;
+    // breathing: a slow deep layer under a faster shallow one, so it never reads as a sine wave
+    const breath = (Math.sin(t1 * 0.92 + p) * 0.011) + (Math.sin(t1 * 2.31 + p * 1.7) * 0.0035);
     for (const n of ['abdomen', 'torso', 'chest']) {
       if (b[n] && base[n]) b[n].rotation.x = base[n].x + breath * (n === 'chest' ? 1.5 : 0.8);
     }
+    // attention: a held glance that moves in steps instead of sweeping back and forth
+    const glance = Math.tanh(Math.sin(t1 * 0.115 + p * 3.1) * 2.2);
+    const micro = Math.sin(t1 * 0.83 + p * 2.3) * 0.012;
     if (b.head && base.head) {
-      b.head.rotation.y = base.head.y + Math.sin(ts * 0.29 + p * 2.1) * 0.10;
-      b.head.rotation.x = base.head.x + Math.sin(ts * 0.46 + p) * 0.022 + breath * 0.6;
+      b.head.rotation.y = base.head.y + glance * 0.16 + micro;
+      b.head.rotation.x = base.head.x + Math.sin(t1 * 0.41 + p) * 0.020 + breath * 0.5
+        + Math.max(0, Math.sin(t1 * 0.07 + p)) * 0.02;     // now and then he looks down at the keys
     }
-    if (m.kind === 'super') continue;              // Nova is talking, not typing
-    if (b.lowerarml && base.lowerarml) b.lowerarml.rotation.x = base.lowerarml.x + Math.sin(ts * 7.3 + p) * 0.030;
-    if (b.lowerarmr && base.lowerarmr) b.lowerarmr.rotation.x = base.lowerarmr.x + Math.sin(ts * 6.1 + p + 1.7) * 0.026;
-    if (b.handl && base.handl) b.handl.rotation.x = base.handl.x + Math.abs(Math.sin(ts * 9.1 + p)) * 0.055;
-    if (b.handr && base.handr) b.handr.rotation.x = base.handr.x + Math.abs(Math.sin(ts * 8.3 + p + 0.9) * 0.6) * 0.05;
+    // weight shift: slow, and the shoulders follow a little so the pose is never rigid
+    if (b.abdomen && base.abdomen) {
+      b.abdomen.rotation.z = base.abdomen.z + Math.sin(t1 * 0.27 + p) * 0.026;
+      b.abdomen.rotation.y = base.abdomen.y + Math.sin(t1 * 0.17 + p * 1.7) * 0.030;
+    }
+    // the whole body settles and rises a couple of millimetres as he breathes
+    if (m.holder) m.holder.position.y = m.holderY + breath * 0.06;
+    if (m.kind === 'super') {
+      // Nova sits, breathes, and turns to one worker or another, with a slow hand gesture now and then
+      if (b.upperarml && base.upperarml) b.upperarml.rotation.z = base.upperarml.z + Math.sin(t1 * 0.21 + p) * 0.05;
+      if (b.lowerarmr && base.lowerarmr) b.lowerarmr.rotation.x = base.lowerarmr.x + Math.max(0, Math.sin(t1 * 0.13 + p * 2.2)) * 0.10;
+      continue;
+    }
+    // typing: a fixed order of keystrokes with uneven spacing, so the fingers land in a
+    // believable sequence instead of all twitching on the same beat
+    const mSide = m.mouseSide || 'r';
     for (let i = 0; i < FINGERS.length; i++) {
       const [n, off] = FINGERS[i];
       if (!b[n] || !base[n]) continue;
-      const press = Math.max(0, Math.sin(ts * 10.5 + p * 2.7 + off));
+      const side = n.endsWith('l') ? 'l' : 'r';
       const tipName = n.replace('2', '4');
       const tip = b[tipName];
-      let amount = press * 0.30;
-      if (m.keyY != null && tip) {
-        for (let k = 0; k < 4 && amount > 0.01; k++) {
-          b[n].rotation.x = base[n].x + amount;
-          b[n].updateMatrixWorld(true);
-          const ty = _tipY.setFromMatrixPosition(tip.matrixWorld).y;
-          if (ty >= m.keyY + 0.003) break;      // tip clears the keys
-          amount *= 0.45;
-        }
-      }
+      let amount;
+      // quiet presses: the shaped pose holds, and only the middle joint of the typing hand lifts a
+      // few degrees on the keystroke beat, so the fingers stay together and the shape survives
+      amount = (side === mSide) ? 0 : typingAmount(ts, p, i % 4) * 0.085;
       b[n].rotation.x = base[n].x + amount;
     }
   }
@@ -1116,8 +1671,8 @@ function applyDay(t) {
   skyMat.color.copy(_cA.set(a.sky).lerp(_cB.set(b.sky), k));
   cityMat.color.copy(_cA.set(a.city).lerp(_cB.set(b.city), k));
   key.intensity = mix(a.sun, b.sun);
-  ambient.intensity = mix(a.amb, b.amb);
-  hemi.intensity = mix(a.hemi, b.hemi);
+  ambient.intensity = mix(a.amb, b.amb) * 1.22;
+  hemi.intensity = mix(a.hemi, b.hemi) * 1.30;
   const prac = mix(a.prac, b.prac);
   for (const p of practicals) p.light.intensity = p.base * prac;
   const cf = ceilingFactor;
@@ -1158,14 +1713,14 @@ window.__OFFICE_DAY = {
 
 // ---------------------------------------------------------------- camera rigs
 const RIGS = {
-  wide: { pos: [3.55, 2.08, 6.55], target: [-0.55, 1.02, -2.30], fov: 55 },
+  wide: { pos: [-1.75, 3.0, 6.35], target: [0.25, 0.95, -3.9], fov: 68 },
   desk: { pos: [1.18, 1.34, 3.12], target: [-0.12, 1.04, 1.02], fov: 43 },
   hands: { pos: [1.30, 1.16, 1.72], target: [0.0, 0.80, 1.66], fov: 34 },
   supervisor: { pos: [1.30, 2.30, -2.40], target: [-0.15, 1.56, -4.95], fov: 42 },
   novaback: { pos: [1.55, 2.30, -5.55], target: [0.0, 1.30, -3.80], fov: 50 },
   wall: { pos: [0.0, 1.75, -0.60], target: [0.0, 2.35, -6.0], fov: 46 },
   sign: { pos: [0.0, 2.36, -2.35], target: [0.0, 2.36, -6.0], fov: 40 },
-  reverse: { pos: [0.1, 1.55, -2.95], target: [0.0, 1.05, 2.4], fov: 48 },
+  reverse: { pos: [0.3, 2.05, -5.90], target: [0.0, 0.72, 2.2], fov: 68 },
   top: { pos: [0.2, 5.0, 6.0], target: [0, 0.7, -1.6], fov: 50 },
   wideB: { pos: [7.15, 1.66, 5.05], target: [-1.45, 0.98, -1.55], fov: 47 },
   tower: { pos: [1.98, 1.20, 2.34], target: [0.94, 0.95, 1.20], fov: 34 },
@@ -1185,7 +1740,7 @@ camera.updateProjectionMatrix();
 // outside the shell or into a desk. Orbit damps toward a target framing; walk moves the
 // camera itself at eye height with per-axis collision so it slides along obstacles.
 const OBST = [];
-for (const wkr of WORKERS) OBST.push({ x: wkr.x, z: DESK_Z, hx: 1.175, hz: 0.575, top: 0.80 });
+for (const wkr of WORKERS) OBST.push({ x: wkr.x, z: DESK_Z, hx: 1.175, hz: 0.575, top: DESK_TOP + 0.025 });
 OBST.push({ x: 0, z: SUP_Z + 0.9, hx: 1.65, hz: 0.625, top: PLAT.h + 0.81 });
 OBST.push({ x: 0, z: PLAT.z, hx: PLAT.w / 2, hz: PLAT.d / 2, top: PLAT.h, solid: true });
 
@@ -1267,6 +1822,26 @@ function toggleWalk() {
   if (cam.mode === 'walk') setView(window.__CAM_LAST_VIEW || 'wide', false);
   else { window.__CAM_LAST_VIEW = (window.__CAM_STATE && window.__CAM_STATE.view) || 'wide'; enterWalk(window.__CAM_LAST_VIEW); }
 }
+
+
+// test hook: step the walker without a browser frame loop and report where the feet actually are
+window.__GAIT_TEST = (steps = 60, dt = 1 / 60, speed = 1.6) => {
+  const r = heroRig; if (!r) return null;
+  const out = [];
+  r.speed = speed; r.moving = 1;
+  for (let i = 0; i < steps; i++) {
+    r.group.position.x += Math.sin(r.yaw) * speed * dt;   // travel is the way the body faces
+    r.group.position.z += Math.cos(r.yaw) * speed * dt;
+    heroStep(dt);
+    r.group.updateMatrixWorld(true);
+    const fl = r.b.footl, fr = r.b.footr;
+    const pl = fl ? new THREE.Vector3().setFromMatrixPosition(fl.matrixWorld) : null;
+    const pr = fr ? new THREE.Vector3().setFromMatrixPosition(fr.matrixWorld) : null;
+    out.push({ i, z: +r.group.position.z.toFixed(3), lz: pl ? +pl.z.toFixed(3) : null, ly: pl ? +pl.y.toFixed(3) : null,
+      rz: pr ? +pr.z.toFixed(3) : null, ry: pr ? +pr.y.toFixed(3) : null, phase: +r.phase.toFixed(2) });
+  }
+  return out;
+};
 
 window.__CAM = { setView, toggleWalk, setStick: (x, y) => { cam.stick.x = x; cam.stick.y = y; }, mode: () => cam.mode, setFollow: (v) => { cam.walk.follow = !!v; return cam.walk.follow; }, follow: () => cam.walk.follow, hero: () => (window.__HERO ? { x: +window.__HERO.pos().x.toFixed(2), z: +window.__HERO.pos().z.toFixed(2), yaw: +window.__HERO.rig.yaw.toFixed(2), speed: +window.__HERO.rig.speed.toFixed(2) } : null), state: () => ({ x: cam.walk.p.x, y: cam.walk.p.y, z: cam.walk.p.z, yaw: cam.walk.yaw, pitch: cam.walk.pitch, mode: cam.mode }) };
 
@@ -1460,16 +2035,53 @@ window.__cine = (t, px, py, pz, tx, ty, tz, fov, door) => {
   composer.render();
 };
 window.__OFFICE = { scene, camera, renderer, composer, THREE, desks: [], pickables: [] };
+window.__OFFICE.screen = { set: setScreen, stream: streamScreen, append: appendScreen, states: SCREENS, tick: tickScreens, board: drawBoard };
 window.__OFFICE.setCeiling = v => window.__OFFICE_DAY.setCeiling(v);
 window.__OFFICE.anim = animOffice;
 window.__OFFICE.hands = () => movers.map(m => {
-  const o = { kind: m.kind };
+  const o = { name: m.name, model: m.model, kind: m.kind, keyY: m.keyY, mouse: m.mouse };
+  const V3 = THREE.Vector3, Q = THREE.Quaternion;
   for (const n of ['handl', 'handr']) {
     const bone = m.b[n];
-    if (bone) {
-      const v = new THREE.Vector3().setFromMatrixPosition(bone.matrixWorld);
-      o[n] = [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)];
-    }
+    if (!bone) continue;
+    const v = new V3().setFromMatrixPosition(bone.matrixWorld);
+    const q = bone.getWorldQuaternion(new Q());
+    // hand bone local axes in world: +Y runs along the fingers, +Z is the back of the hand
+    const along = new V3(0, 1, 0).applyQuaternion(q);
+    const back = new V3(0, 0, 1).applyQuaternion(q);
+    const side = new V3(1, 0, 0).applyQuaternion(q);
+    o[n] = { p: [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)],
+      palmDown: +back.y.toFixed(3), alongDown: +along.y.toFixed(3), sideDown: +side.y.toFixed(3) };
+  }
+  const tips = {};
+  for (const f of ['index4l', 'middle4l', 'ring4l', 'pinky4l', 'thumb3l', 'index4r', 'middle4r', 'ring4r', 'pinky4r', 'thumb3r']) {
+    const t = m.b[f];
+    if (!t) continue;
+    const v = new V3().setFromMatrixPosition(t.matrixWorld);
+    tips[f] = [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)];
+  }
+  o.tips = tips;
+  const chain = {};
+  for (const n of ['upperarml','lowerarml','handl','upperarmr','lowerarmr','handr']) {
+    if (!m.b[n]) continue;
+    const v = new V3().setFromMatrixPosition(m.b[n].matrixWorld);
+    chain[n] = [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)];
+  }
+  o.chain = chain; o.mouseSide = m.mouseSide;
+  return o;
+});
+window.__OFFICE.chars = () => movers.map(m => ({
+  name: m.name, model: m.model, kind: m.kind,
+  bones: m.b || {},
+  hands: (window.__INFO.hands || []).filter(h => h.who === m.name).length,
+  legs: (window.__INFO.legs || []).filter(l => l.who === m.name).length,
+}));
+window.__OFFICE.legs = () => movers.filter(m => m.keyY != null).map(m => {
+  const b = m.b, P = k => (b[k] ? b[k].getWorldPosition(new THREE.Vector3()) : null);
+  const r3 = v => (v ? [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)] : null);
+  const o = { name: m.name };
+  for (const sd of ['l', 'r']) {
+    o[sd] = { hip: r3(P('upperleg' + sd)), knee: r3(P('lowerleg' + sd)), ankle: r3(P('foot' + sd)), toe: r3(P('foot' + sd + '_end')) };
   }
   return o;
 });
@@ -1502,8 +2114,11 @@ function registerDesk(name, x, z, w, d) {
 // A generic suited figure, not a likeness. The camera block owns where it stands and which way
 // it faces; this block owns the body and its walk cycle, which only runs while it is moving.
 let heroRig = null;
+// the walking manager is out of the cast: no third figure in the room
+const HERO_ENABLED = false;
 async function makeHero() {
-  const gltf = await load('models/q_Suit.glb');
+  if (!HERO_ENABLED) return;
+  const gltf = await load('models/James.glb');
   const root = gltf.scene;
   root.traverse(o => {
     if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
@@ -1529,34 +2144,84 @@ async function makeHero() {
   window.__HERO = { group, rig: heroRig, pos: () => group.position, yaw: () => heroRig.yaw };
 }
 
+// A hand-built gait, since the local library has no walk cycle: the feet are planted in world
+// space and the legs are solved to them, so nothing skates. Stride length sets the cadence, the
+// hips and shoulders counter-rotate, the heel lands before the toe, and the arms swing with the legs.
+const GAIT = { stride: 0.78, lift: 0.085, duty: 0.62, width: 0.11 };
 function heroStep(dt) {
   const r = heroRig; if (!r) return;
   const b = r.b, base = r.base;
   r.moving += (r.speed > 0.05 ? 1 : 0) - r.moving;
   const amp = Math.max(0, Math.min(1, r.moving));
-  if (amp > 0.02) r.phase += dt * 8.0 * Math.max(0.45, Math.min(1.3, r.speed / 2.3));
-  const s = Math.sin(r.phase), c = Math.cos(r.phase);
-  const put = (n, k) => { if (b[n] && base[n]) b[n].rotation.x = base[n].x + k; };
-  put('upperlegl', s * 0.62 * amp);
-  put('upperlegr', -s * 0.62 * amp);
-  put('lowerlegl', Math.max(0, -s) * 0.90 * amp);
-  put('lowerlegr', Math.max(0, s) * 0.90 * amp);
-  put('upperarml', -s * 0.42 * amp);
-  put('upperarmr', s * 0.42 * amp);
-  put('lowerarml', -0.10 * amp - Math.max(0, -s) * 0.25 * amp);
-  put('lowerarmr', -0.10 * amp - Math.max(0, s) * 0.25 * amp);
-  put('abdomen', 0.05 * amp + Math.sin(r.phase * 2) * 0.012);
-  r.group.position.y = r.baseY + Math.abs(c) * 0.030 * amp;
+  const speed = Math.max(0, r.speed);
+  // cadence follows the stride: a step every GAIT.stride metres, so a faster walk takes faster steps
+  const stepRate = (speed / GAIT.stride) * Math.PI;
+  r.phase += dt * stepRate * (amp > 0.02 ? 1 : 0);
   r.group.rotation.y = r.yaw;
+  r.group.updateMatrixWorld(true);
+  const yaw = r.yaw, sy = Math.sin(yaw), cy = Math.cos(yaw);
+  // local -> world (forward is +z in the model, the group turns it to yaw)
+  const toWorld = (lx, ly, lz) => [r.group.position.x + lx * cy + lz * sy, r.group.position.y + ly, r.group.position.z - lx * sy + lz * cy];
+  if (amp < 0.02) {                       // standing: settle back into the rest pose
+    for (const n in base) if (b[n]) b[n].rotation.copy(base[n]);
+    r.group.position.y = r.baseY;
+    r.foot = null;
+    return;
+  }
+  if (!r.foot) r.foot = { l: { z: GAIT.stride * 0.5, planted: true }, r: { z: -GAIT.stride * 0.5, planted: true } };
+  const half = GAIT.stride * 0.5;
+  for (const side of ['l', 'r']) {
+    const f = r.foot[side];
+    if (f.planted) {
+      f.z -= speed * dt;                  // the body passes over the planted foot
+      if (f.z <= -half) { f.planted = false; f.lift = 0; }
+    } else {
+      f.lift += dt * (speed / Math.max(0.25, GAIT.stride * 0.40));   // swing takes 40% of the cycle
+      const p = Math.min(1, f.lift);
+      f.z = -half + GAIT.stride * p;      // swing forward over the ground
+      if (p >= 1) { f.planted = true; f.z = half; }
+    }
+    const liftY = f.planted ? 0 : Math.sin(Math.min(1, f.lift) * Math.PI) * GAIT.lift;
+    const off = side === 'l' ? -GAIT.width : GAIT.width;
+    const ankleY = r.baseY + 0.075 + liftY;
+    const _tgt = toWorld(off, ankleY - r.baseY, f.z);
+    (r.tgt = r.tgt || {})[side] = _tgt;
+    placeLeg(b, side, _tgt, {
+      pole: [0, 0, 1],
+      pitch: f.planted ? Math.max(-0.35, Math.min(0.30, -f.z * 0.5)) : -0.15 + Math.min(1, f.lift) * 0.3,
+    });
+  }
+  // hips and shoulders counter-rotate, the pelvis dips at each contact
+  const s = Math.sin(r.phase), c = Math.cos(r.phase);
+  if (b.abdomen && base.abdomen) b.abdomen.rotation.y = base.abdomen.y + s * 0.09 * amp;
+  if (b.chest && base.chest) b.chest.rotation.y = base.chest.y - s * 0.12 * amp;
+  if (b.head && base.head) b.head.rotation.y = base.head.y + s * 0.05 * amp;
+  // arms swing opposite the legs, elbow leading
+  if (b.upperarml && base.upperarml) b.upperarml.rotation.x = base.upperarml.x - s * 0.55 * amp;
+  if (b.upperarmr && base.upperarmr) b.upperarmr.rotation.x = base.upperarmr.x + s * 0.55 * amp;
+  if (b.lowerarml && base.lowerarml) b.lowerarml.rotation.x = base.lowerarml.x - (0.18 + Math.max(0, -s) * 0.35) * amp;
+  if (b.lowerarmr && base.lowerarmr) b.lowerarmr.rotation.x = base.lowerarmr.x - (0.18 + Math.max(0, s) * 0.35) * amp;
+  r.group.position.y = r.baseY + (0.5 - Math.abs(c)) * 0.022 * amp;
 }
 
 // ---------------------------------------------------------------- run
 (async () => {
   for (const spec of charSpecs) {
     try { await placeCharacter(spec); }
-    catch (e) { INFO.errors.push(`${spec.model}: ${e.message}`); }
+    catch (e) { INFO.errors.push(`${spec.model}: ${e.message} :: ${(e.stack||'').split('\n').slice(0,4).join(' | ')}`); }
   }
   try { await makeHero(); } catch (e) { INFO.errors.push('hero: ' + e.message); }
+  // the mouse goes where the mouse hand actually ended up, so every rig holds it rather than
+  // reaching for a spot picked before the pose existed
+  for (const m of movers) {
+    if (m.kind === 'super' || !m.mouseSide) continue;
+    const rig = mouseRigs.find(r => r.name === m.name)
+      || mouseRigs.find(r => String(r.name).toLowerCase() === String(m.name).toLowerCase());
+    if (!rig) continue;
+    const w = new THREE.Vector3().setFromMatrixPosition(m.b['hand' + m.mouseSide].matrixWorld);
+    rig.mesh.position.set(w.x - 0.035, DESK_TOP, w.z - 0.085);
+    m.mouse.x = +rig.mesh.position.x.toFixed(3); m.mouse.z = +rig.mesh.position.z.toFixed(3);
+  }
   registerDesk('gemini', WORKERS[0].x, DESK_Z + 0.4, 2.6, 2.0);
   registerDesk('grok', WORKERS[1].x, DESK_Z + 0.4, 2.6, 2.0);
   registerDesk('openrouter', WORKERS[2].x, DESK_Z + 0.4, 2.6, 2.0);
@@ -1570,6 +2235,8 @@ function heroStep(dt) {
   renderer.compile(scene, camera);
   if (params.get('anim') !== null) animOffice(parseFloat(params.get('anim')) || 0);
   composer.render();
+  // film renders: the room and the furniture never move, so the shadow maps are computed once
+  if (params.get('cine') === '1' && params.get('shadows') !== 'on') renderer.shadowMap.autoUpdate = false;
   await new Promise(r => requestAnimationFrame(r));
   composer.render();
   window.__READY = true;
@@ -1588,6 +2255,9 @@ function heroStep(dt) {
       applyDay(dayT);
       animOffice(elapsed);
       camUpdate(dt);
+      tickScreens(dt * 1000);
+      const _bd = SCREENS.wall || {};
+      drawBoard([SCREENS.gemini, SCREENS.grok, SCREENS.openrouter], { queue: _bd.queue || 0, files: _bd.files || 0 });
       composer.render();
       requestAnimationFrame(loop);
     };
