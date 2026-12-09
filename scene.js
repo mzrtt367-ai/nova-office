@@ -269,6 +269,17 @@ function makeDesk({ w = 2.2, d = 1.15, h = 0.75 } = {}) {
   for (const s of [-1, 1]) g.add(box(0.045, h - 0.05, d - 0.08, deskMat, s * (w / 2 - 0.05), (h - 0.05) / 2, 0));
   g.add(box(w - 0.14, 0.4, 0.035, deskMat, 0, h - 0.26, -d / 2 + 0.06));
   g.add(box(w - 0.36, 0.06, 0.14, darkMetal, 0, h - 0.14, -d / 2 + 0.2));
+  // pedestal drawer unit under the right-hand end: three drawers with pulls
+  const pw = Math.min(0.42, w * 0.26), pd = d - 0.18, px = w / 2 - pw / 2 - 0.10;
+  const ph = h - 0.14;
+  g.add(box(pw, ph, pd, mat(0x1e2229, 0.6, 0.12), px, ph / 2 + 0.01, 0.02, 0.006));
+  for (let i = 0; i < 3; i++) {
+    const fy = 0.06 + i * (ph / 3);
+    g.add(box(pw - 0.06, ph / 3 - 0.035, 0.02, mat(0x262b33, 0.65, 0.1), px, fy + ph / 6, pd / 2 + 0.025));
+    g.add(box(0.11, 0.012, 0.022, darkMetal, px, fy + ph / 6, pd / 2 + 0.042));
+  }
+  // footrest rail across the knee space
+  g.add(box(w - 0.5, 0.022, 0.026, darkMetal, -0.05, 0.15, -d / 2 + 0.24));
   return g;
 }
 
@@ -288,14 +299,16 @@ function makeChair(seatTop = 0.485) {
   }
   g.add(box(0.055, colTop - colBot, 0.055, darkMetal, 0, (colTop + colBot) / 2, 0));
   g.add(box(0.5, 0.07, 0.48, chairMat, 0, seatY, 0, 0.03));
-  g.add(box(0.5, 0.012, 0.48, goldMat, 0, seatY - 0.04, 0));
+  g.add(box(0.5, 0.012, 0.48, darkMetal, 0, seatY - 0.04, 0));
   const back = box(0.42, 0.46, 0.06, chairMat, 0, seatY + 0.27, -0.235, 0.03);
   back.rotation.x = 0.1;
   g.add(back);
-  g.add(box(0.37, 0.01, 0.018, goldMat, 0, seatY + 0.49, -0.21));
+  g.add(box(0.37, 0.01, 0.018, darkMetal, 0, seatY + 0.49, -0.21));
   for (const s of [-1, 1]) {
-    g.add(box(0.045, 0.025, 0.28, darkMetal, s * 0.265, seatY + 0.23, 0.02));
-    g.add(box(0.03, 0.19, 0.03, darkMetal, s * 0.265, seatY + 0.14, -0.02));
+    g.add(box(0.045, 0.025, 0.30, darkMetal, s * 0.265, seatY + 0.235, 0.02));
+    g.add(box(0.03, 0.20, 0.03, darkMetal, s * 0.265, seatY + 0.13, -0.02));
+    // arm pad
+    g.add(box(0.07, 0.028, 0.22, chairMat, s * 0.265, seatY + 0.252, 0.05, 0.012));
   }
   return g;
 }
@@ -714,61 +727,71 @@ const KB_Z = DESK_Z + 0.44;           // keyboard: 13 cm back from the near edge
 const MS_Z = DESK_Z + 0.455;          // mouse, alongside it
 const TIP_FIX = 0.025;    // the scanned fingertip sits this far above its own tip marker
 const CHAR_Z = 1.91;      // hips of the seated worker: the chair pulled in until the torso is at the desk edge
-// The team, left to right as the wide camera sees it: Yassin on his own by the window wall, then
-// the research pair (Karim, Captain), then the build pair (Adam, Layla). Nova keeps the raised desk.
+// The team, left to right as the wide camera sees it: the research pair (Karim, Captain) on the
+// left, the build pair (Adam, Layla) on the right, both pods the same size and the same distance
+// off the aisle. Nova keeps the raised desk in the middle of the back wall.
 const WORKERS = [
-  { key: 'yassin', name: 'YASSIN', role: 'correspondent', x: -4.6, model: 'yassin', accent: '#8fd0ff', provider: 'grok' },
-  { key: 'karim', name: 'KARIM', role: 'researcher', x: -2.3, model: 'karim', accent: '#6f9dff', provider: 'gemini' },
-  { key: 'captain', name: 'CAPTAIN', role: 'team trainer', x: 0.0, model: 'captain', accent: '#dfe4ec', provider: 'grok' },
-  { key: 'adam', name: 'ADAM', role: 'programmer', x: 2.3, model: 'adam', accent: '#a98bff', provider: 'openrouter' },
-  { key: 'layla', name: 'LAYLA', role: 'designer', x: 4.6, model: 'layla', accent: '#ffb0c8', provider: 'gemini' },
+  { key: 'karim', name: 'KARIM', role: 'researcher', x: -3.85, z: 1.05, model: 'karim', accent: '#6f9dff', provider: 'gemini' },
+  { key: 'captain', name: 'CAPTAIN', role: 'team trainer', x: -2.05, z: 1.05, model: 'captain', accent: '#dfe4ec', provider: 'grok' },
+  { key: 'adam', name: 'ADAM', role: 'programmer', x: 2.05, z: 1.05, model: 'adam', accent: '#a98bff', provider: 'openrouter' },
+  { key: 'layla', name: 'LAYLA', role: 'designer', x: 3.85, z: 1.05, model: 'layla', accent: '#ffb0c8', provider: 'gemini' },
 ];
 
 const charSpecs = [];
 for (const wkr of WORKERS) {
-  const desk = makeDesk({ w: 2.1, d: 1.15, h: DESK_H });
-  desk.position.set(wkr.x, 0, DESK_Z);
+  const desk = makeDesk({ w: 1.8, d: 1.15, h: DESK_H });
+  desk.position.set(wkr.x, 0, wkr.z);
   scene.add(desk);
 
   const s = { accent: wkr.accent };
   const mon = makeMonitor({ w: 0.74, h: 0.45, tex: makeSurface(wkr.key, { label: wkr.name, accent: s.accent, w: 1024, h: 640 }), accent: s.accent });
-  mon.position.set(wkr.x, DESK_TOP + 0.285, DESK_Z - 0.34);
+  mon.position.set(wkr.x, DESK_TOP + 0.285, wkr.z - 0.34);
   scene.add(mon);
 
   const kb = makeKeyboard();
-  kb.position.set(wkr.x - 0.04, DESK_TOP + 0.002, KB_Z);   // close to the desk edge, so the forearm lies down
+  kb.position.set(wkr.x - 0.04, DESK_TOP + 0.002, wkr.z + 0.44);   // close to the desk edge, so the forearm lies down
   scene.add(kb);
   const mouse = makeMouse();
-  mouse.position.set(wkr.x + 0.22, DESK_TOP, MS_Z);   // nearer the body: a mouse 30 cm out forces a wide elbow on the shorter-forearm rig
+  mouse.position.set(wkr.x + 0.22, DESK_TOP, wkr.z + 0.455);   // nearer the body: a mouse 30 cm out forces a wide elbow on the shorter-forearm rig
   scene.add(mouse);
   mouseRigs.push({ name: wkr.name, mesh: mouse });
 
   const mug = makeMug();
-  mug.position.set(wkr.x + 0.86, DESK_TOP + 0.002, DESK_Z + 0.2);
+  mug.position.set(wkr.x - 0.66, DESK_TOP + 0.002, wkr.z + 0.20);
   scene.add(mug);
 
   const nb = makeNotebook();
-  nb.position.set(wkr.x - 0.8, DESK_TOP + 0.002, DESK_Z + 0.28);
+  nb.position.set(wkr.x - 0.52, DESK_TOP + 0.002, wkr.z + 0.30);
   nb.rotation.y = 0.2;
   scene.add(nb);
 
   const plaque = makePlaque(wkr.name, s.accent);
-  plaque.position.set(wkr.x, DESK_TOP - 0.11, DESK_Z + 0.585);
+  plaque.position.set(wkr.x, DESK_TOP - 0.11, wkr.z + 0.585);
   plaque.rotation.x = -0.12;
   scene.add(plaque);
 
   const chair = makeChair(0.345);
-  chair.position.set(wkr.x, 0, CHAR_Z);
+  chair.position.set(wkr.x, 0, wkr.z + 0.61);
   chair.rotation.y = Math.PI;
   scene.add(chair);
   chairRigs.push({ name: wkr.name, mesh: chair, seatTop: 0.345 });
 
   const tower = makeTower(0.82, WORKERS.indexOf(wkr) / WORKERS.length);
-  tower.position.set(wkr.x + 0.80, DESK_TOP, DESK_Z - 0.10);   // on the desk top, beside the monitor
+  tower.position.set(wkr.x + 0.62, DESK_TOP, wkr.z - 0.10);   // on the desk top, beside the monitor
   tower.rotation.y = -Math.PI / 2;                          // squared to the desk, glass toward the room
   scene.add(tower);
 
-  charSpecs.push({ x: wkr.x, y: 0, z: CHAR_Z, faceY: Math.PI, model: wkr.model, name: wkr.name, kind: 'worker', seatIx: charSpecs.length });
+  // loose papers on every desk: the small mess a working office has
+  for (let pi = 0; pi < 3; pi++) {
+    const paper = new THREE.Mesh(new THREE.PlaneGeometry(0.21, 0.295), mat(0xe6e2d8, 0.96));
+    paper.rotation.x = -Math.PI / 2;
+    paper.rotation.z = (Math.random() - 0.5) * 0.55;
+    paper.position.set(wkr.x - 0.36 + pi * 0.07, DESK_TOP + 0.004 + pi * 0.0012, wkr.z + 0.16 + pi * 0.03);
+    paper.receiveShadow = true;
+    scene.add(paper);
+  }
+
+  charSpecs.push({ x: wkr.x, y: 0, z: wkr.z + 0.61, deskZ: wkr.z, faceY: Math.PI, model: wkr.model, name: wkr.name, key: wkr.key, kind: 'worker', seatIx: charSpecs.length });
 }
 
 // ---------------------------------------------------------------- supervisor
@@ -852,7 +875,7 @@ novaTower.position.set(1.30, SUP_DESK_TOP, SUP_Z + 1.34);  // on her desk, right
 novaTower.rotation.y = -Math.PI / 2;
 scene.add(novaTower);
 
-charSpecs.push({ x: 0, y: PLAT.h, z: NOVA_Z, faceY: 0, model: 'manager', name: 'NOVA', kind: 'super', seatIx: 3 });
+charSpecs.push({ x: 0, y: PLAT.h, z: NOVA_Z, faceY: 0, model: 'manager', name: 'NOVA', key: 'nova', kind: 'super', seatIx: 3 });
 
 // pendant lamp over the supervisor desk
 const pendant = new THREE.Group();
@@ -879,12 +902,26 @@ const wallScreen = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 2.0),
 wallScreen.position.set(-3.7, 2.35, -ROOM.d / 2 + 0.06);
 wallScreen.rotation.y = 0;
 scene.add(wallScreen);
-// the wall board and the app's key panel are keyed by AI provider, not by person, so the three
-// provider screens still exist even though the desks belong to the six people
+// the app's chat panel and keys panel are still keyed by AI provider, so the three provider
+// screens stay alive behind the scenes; the wall board itself shows the six people in the room
 for (const [pid, pAccent] of [['gemini', '#6f9dff'], ['grok', '#dfe4ec'], ['openrouter', '#a98bff']]) {
   if (!SCREENS[pid]) makeSurface(pid, { label: pid.toUpperCase(), accent: pAccent, w: 1024, h: 640 });
 }
-drawBoard([SCREENS.gemini, SCREENS.grok, SCREENS.openrouter], { queue: 0, files: 0 });
+// rows for the wall board: name and role, with the live state each person's own desk screen carries
+const BOARD_ORDER = ['karim', 'captain', 'adam', 'layla'];
+function boardRows() {
+  const rows = BOARD_ORDER.map(k => {
+    const w = WORKERS.find(x => x.key === k) || { name: k.toUpperCase(), role: '' };
+    const s = SCREENS[k] || {};
+    const state = s.status === 'working' ? 'working' : s.status === 'idle' ? 'at the desk' : 'no key set';
+    return { label: w.name + '  ·  ' + w.role, status: s.status || 'offline', note: state,
+      total: s.total || 0, shown: s.shown || 0 };
+  });
+  const sv = SCREENS.nova || SCREENS.sup_workers || {};
+  rows.push({ label: 'NOVA  ·  office manager', status: sv.status || 'idle', note: 'at the desk', total: 0, shown: 0 });
+  return rows;
+}
+drawBoard(boardRows(), { queue: 0, files: 0 });
 scene.add((() => { const f = box(4.76, 2.16, 0.05, mat(0x090a0d, 0.5, 0.3), -3.7, 2.35, -ROOM.d / 2 + 0.02); return f; })());
 const backWash = new THREE.PointLight(0xff9f4d, 2.2, 6, 2);
 practicals.push({ light: backWash, base: 2.2 });
@@ -999,10 +1036,80 @@ for (const fx of [-4.6, 0, 4.6]) {
 
 for (const wkr of WORKERS) {
   const l = new THREE.PointLight(0xffd6a0, 0.95, 7.5, 2);
-  l.position.set(wkr.x, 3.05, DESK_Z + 0.35);
+  l.position.set(wkr.x, 3.05, wkr.z + 0.35);
   scene.add(l);
   practicals.push({ light: l, base: 0.95 });
 }
+
+// ---------------------------------------------------------------- office dressing
+// Floor zones: a low-pile rug under each department, so the room reads as an office with areas
+// rather than one long bench. Nothing here moves.
+function addRug(x, z, w, d, col) {
+  const border = new THREE.Mesh(new THREE.PlaneGeometry(w + 0.10, d + 0.10),
+    new THREE.MeshStandardMaterial({ color: 0x39414c, roughness: 0.98 }));
+  border.rotation.x = -Math.PI / 2; border.position.set(x, 0.0035, z); border.receiveShadow = true;
+  scene.add(border);
+  const rug = new THREE.Mesh(new THREE.PlaneGeometry(w, d),
+    new THREE.MeshStandardMaterial({ color: col, roughness: 1.0 }));
+  rug.rotation.x = -Math.PI / 2; rug.position.set(x, 0.0042, z); rug.receiveShadow = true;
+  scene.add(rug);
+}
+// both pods stand on the room's own carpet, so nothing overlaps and no slab edges show on the floor
+
+// wall clock: a real one, with hands, so the room has a time of day
+{
+  const cg = new THREE.Group();
+  const face = new THREE.Mesh(new THREE.CircleGeometry(0.27, 40),
+    new THREE.MeshStandardMaterial({ color: 0xf2f0ea, roughness: 0.85 }));
+  cg.add(face);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.02, 8, 40), mat(0x14181f, 0.5, 0.6));
+  cg.add(rim);
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    const t = box(0.012, i % 3 === 0 ? 0.05 : 0.028, 0.004, mat(0x1b2027, 0.7, 0.1),
+      Math.sin(a) * 0.215, Math.cos(a) * 0.215, 0.008);
+    t.rotation.z = -a;
+    cg.add(t);
+  }
+  const hourH = box(0.016, 0.15, 0.006, mat(0x1b2027, 0.6, 0.2), 0, 0.075, 0.014);
+  hourH.rotation.z = -0.9;
+  cg.add(hourH);
+  const minH = box(0.011, 0.21, 0.006, mat(0x1b2027, 0.6, 0.2), 0, 0.105, 0.016);
+  minH.rotation.z = 1.9;
+  cg.add(minH);
+  cg.position.set(4.35, 2.42, -ROOM.d / 2 + 0.04);
+  scene.add(cg);
+}
+
+// whiteboard on the right wall, with a marker tray and a few strokes on it
+{
+  const wb = new THREE.Group();
+  const panel = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 1.15),
+    new THREE.MeshStandardMaterial({ color: 0xe8e9e6, roughness: 0.55, metalness: 0.05 }));
+  wb.add(panel);
+  const frame = box(2.08, 1.23, 0.03, mat(0x14181f, 0.55, 0.3), 0, 0, -0.02);
+  wb.add(frame);
+  const tray = box(2.0, 0.03, 0.07, darkMetal, 0, -0.60, 0.03);
+  wb.add(tray);
+  const strokeMat = mat(0x2b3a4a, 0.8, 0.0);
+  for (let i = 0; i < 4; i++) {
+    const line = new THREE.Mesh(new THREE.PlaneGeometry(0.5 + Math.random() * 0.5, 0.02), strokeMat);
+    line.position.set(-0.55 + i * 0.05, 0.36 - i * 0.19, 0.006);
+    wb.add(line);
+  }
+  wb.position.set(ROOM.w / 2 - 0.06, 1.92, -1.30);
+  wb.rotation.y = -Math.PI / 2;
+  scene.add(wb);
+}
+
+// a couple more plants so the room has life at both ends and in the aisle
+const p5 = makePlant(1.05); p5.position.set(-6.55, 0, -2.85); scene.add(p5);
+// the window corner: a pair of tall plants where the lone desk used to stand
+const p9 = makePlant(1.35); p9.position.set(-6.35, 0, -1.35); scene.add(p9);
+const p10 = makePlant(1.05); p10.position.set(-6.45, 0, 0.35); scene.add(p10);
+const p6 = makePlant(0.9); p6.position.set(-0.95, 0, -1.15); scene.add(p6);
+const p7 = makePlant(0.9); p7.position.set(0.95, 0, -1.15); scene.add(p7);
+const p8 = makePlant(0.8); p8.position.set(6.5, 0, -1.9); scene.add(p8);
 
 // ---------------------------------------------------------------- characters
 const loader = new GLTFLoader();
@@ -1012,13 +1119,24 @@ const load = u => new Promise((res, rej) => loader.load(u, res, undefined, rej))
 // The team uniform, painted onto the body mesh's own vertex colours: shirt on the spine and arms,
 // trousers on the hips and legs, skin left alone on the head and hands. Only meshes that ship
 // vertex colours are touched, and only their skinned body mesh; a garment keeps its own material.
+// One outfit colour per person, office clothes rather than a uniform: a white shirt, a black one,
+// a slate blue, a burgundy and a sage, with trousers kept in muted neutrals. Nova keeps the navy
+// suit, and no one else is given navy so she still reads as the manager.
+const OUTFIT = {
+  nova: { shirt: '#2f3a52', trouser: '#20262f' },
+  karim: { shirt: '#e9ebee', trouser: '#3c4149' },
+  captain: { shirt: '#25282d', trouser: '#2b2f35' },
+  adam: { shirt: '#54719b', trouser: '#343a42' },
+  layla: { shirt: '#7a3b4d', trouser: '#3a3037' },
+};
 const UNI = { shirt: '#9fc4dc', trouser: '#4a5261' };
 const SHIRT_BONES = new Set(['spine', 'spine1', 'spine2', 'leftshoulder', 'leftarm', 'leftforearm',
   'rightshoulder', 'rightarm', 'rightforearm']);
 const TROUSER_BONES = new Set(['hips', 'leftupleg', 'leftleg', 'leftfoot', 'lefttoebase',
   'rightupleg', 'rightleg', 'rightfoot', 'righttoebase']);
-function applyUniform(root) {
-  const shirt = new THREE.Color(UNI.shirt), trouser = new THREE.Color(UNI.trouser);
+function applyUniform(root, who) {
+  const pal = OUTFIT[who] || OUTFIT.karim;
+  const shirt = new THREE.Color(pal.shirt), trouser = new THREE.Color(pal.trouser);
   root.traverse(o => {
     if (!o.isMesh || !o.geometry) return;
     const g = o.geometry;
@@ -1056,7 +1174,6 @@ function applyUniform(root) {
 // instead whenever that file exists in the repo.
 const MODEL_SRC = {
   manager: 'https://polyfork.dev/cdn/salaryman-commuter-4170c1.glb',
-  yassin: 'https://polyfork.dev/cdn/leading-man-d3366a.glb',
   karim: 'https://polyfork.dev/cdn/doctor-d49de0.glb',
   captain: 'https://polyfork.dev/cdn/school-teacher-8b8bfc.glb',
   adam: 'https://polyfork.dev/cdn/seated-office-worker-854671.glb',
@@ -1064,6 +1181,10 @@ const MODEL_SRC = {
 };
 
 async function placeCharacter(spec) {
+  // every desk sits where its person's pod is, so the pose solve works off this desk, not a global one
+  const DESK_Z = spec.deskZ != null ? spec.deskZ : 1.30;
+  const KB_Z = DESK_Z + 0.44;
+  const MS_Z = DESK_Z + 0.455;
   const gltf = await load(MODEL_SRC[spec.model] || `models/${spec.model}.glb`);
   const root = gltf.scene;
   root.traverse(o => {
@@ -1078,7 +1199,7 @@ async function placeCharacter(spec) {
   const b0 = new THREE.Box3().setFromObject(root);
   const targetH = spec.kind === 'super' ? 1.80 : 1.76;
   root.scale.multiplyScalar(targetH / (b0.max.y - b0.min.y));
-  applyUniform(root);
+  applyUniform(root, spec.key);
 
   const KEY_PLANE_Y = KEY_TOP;               // top of the keycaps on the worker desks
   const LEANS = [0.0, 0.0, 0.0];   // each worker sits a little differently
@@ -1818,7 +1939,7 @@ window.__OFFICE_DAY = {
 
 // ---------------------------------------------------------------- camera rigs
 const RIGS = {
-  wide: { pos: [0, 3.25, 7.6], target: [0, 0.92, -3.0], fov: 70 },
+  wide: { pos: [0, 3.55, 8.5], target: [0, 0.95, -1.5], fov: 64 },
   desk: { pos: [1.18, 1.34, 3.12], target: [-0.12, 1.04, 1.02], fov: 43 },
   hands: { pos: [1.30, 1.16, 1.72], target: [0.0, 0.80, 1.66], fov: 34 },
   supervisor: { pos: [1.30, 2.30, -2.40], target: [-0.15, 1.56, -4.95], fov: 42 },
@@ -1845,7 +1966,7 @@ camera.updateProjectionMatrix();
 // outside the shell or into a desk. Orbit damps toward a target framing; walk moves the
 // camera itself at eye height with per-axis collision so it slides along obstacles.
 const OBST = [];
-for (const wkr of WORKERS) OBST.push({ x: wkr.x, z: DESK_Z, hx: 1.05, hz: 0.575, top: DESK_TOP + 0.025 });
+for (const wkr of WORKERS) OBST.push({ x: wkr.x, z: wkr.z, hx: 0.9, hz: 0.575, top: DESK_TOP + 0.025 });
 OBST.push({ x: 0, z: SUP_Z + 0.9, hx: 1.65, hz: 0.625, top: PLAT.h + 0.81 });
 OBST.push({ x: 0, z: PLAT.z, hx: PLAT.w / 2, hz: PLAT.d / 2, top: PLAT.h, solid: true });
 
@@ -2327,7 +2448,7 @@ function heroStep(dt) {
     rig.mesh.position.set(w.x - 0.035, DESK_TOP, w.z - 0.085);
     m.mouse.x = +rig.mesh.position.x.toFixed(3); m.mouse.z = +rig.mesh.position.z.toFixed(3);
   }
-  for (const wkr of WORKERS) registerDesk(wkr.key, wkr.x, DESK_Z + 0.4, 2.3, 2.0);
+  for (const wkr of WORKERS) registerDesk(wkr.key, wkr.x, wkr.z + 0.4, 2.0, 2.0);
   registerDesk('nova', 0, SUP_Z + 1.0, 4.0, 2.6);
   if (SMALL) {
     // phone budget: keep the key, the window and one ceiling trough, drop the rest
@@ -2360,7 +2481,7 @@ function heroStep(dt) {
       camUpdate(dt);
       tickScreens(dt * 1000);
       const _bd = SCREENS.wall || {};
-      drawBoard([SCREENS.gemini, SCREENS.grok, SCREENS.openrouter], { queue: _bd.queue || 0, files: _bd.files || 0 });
+      drawBoard(boardRows(), { queue: _bd.queue || 0, files: _bd.files || 0 });
       composer.render();
       requestAnimationFrame(loop);
     };
