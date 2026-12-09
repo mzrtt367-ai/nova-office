@@ -1,0 +1,86 @@
+/* Nova Office - account screen. Dark glass and a gold hairline, the same palette as the office. */
+#gate { position:fixed; inset:0; z-index:1000; display:flex; align-items:center; justify-content:center;
+  padding:24px; background:radial-gradient(120% 90% at 50% 0%, rgba(24,20,10,.86), rgba(5,7,10,.96) 62%);
+  backdrop-filter:blur(14px) saturate(115%); -webkit-backdrop-filter:blur(14px) saturate(115%);
+  font-family:"DejaVu Sans",Arial,sans-serif; color:#e7ecf4; transition:opacity .35s ease; }
+#gate[hidden] { display:none; }
+#gate.out { opacity:0; pointer-events:none; }
+#gate .card { width:min(94vw,412px); max-height:calc(100vh - 40px); overflow:auto;
+  background:linear-gradient(180deg, rgba(14,17,23,.97), rgba(9,11,15,.98));
+  border:1px solid rgba(232,194,92,.20); border-radius:18px; padding:34px 30px 26px;
+  box-shadow:0 30px 80px rgba(0,0,0,.65), inset 0 1px 0 rgba(255,255,255,.05); position:relative; overflow:hidden; }
+#gate .card::before { content:""; position:absolute; inset:0 0 auto 0; height:1px;
+  background:linear-gradient(90deg, transparent, rgba(232,194,92,.85), transparent); }
+#gate .mark { width:34px; height:34px; border-radius:9px; display:grid; place-items:center;
+  border:1px solid rgba(232,194,92,.35); color:#e8c25c; font-weight:700; letter-spacing:.04em; margin-bottom:18px; }
+#gate h1 { margin:0 0 6px; font-size:17px; letter-spacing:.30em; font-weight:600; color:#f3f6fb; }
+#gate .sub { margin:0 0 22px; font-size:12px; line-height:1.7; color:#8b95a6; letter-spacing:.03em; }
+#gate label { display:block; font-size:10px; letter-spacing:.18em; color:#7d879a; margin:0 0 7px; }
+#gate input[type=email], #gate input[type=password], #gate input[type=text] {
+  width:100%; padding:12px 13px; margin-bottom:14px; border-radius:10px; font-size:14px; font-family:inherit;
+  background:rgba(255,255,255,.035); border:1px solid #1e242f; color:#eef2f8; outline:none;
+  transition:border-color .18s ease, box-shadow .18s ease; }
+#gate input:focus { border-color:rgba(232,194,92,.55); box-shadow:0 0 0 3px rgba(232,194,92,.10); }
+#gate .primary { width:100%; padding:12px; border-radius:10px; border:1px solid rgba(232,194,92,.55);
+  background:linear-gradient(180deg,#f0d488,#d9b155); color:#151107; font-weight:700; font-size:13px;
+  letter-spacing:.10em; cursor:pointer; font-family:inherit; transition:transform .12s ease, filter .18s ease; }
+#gate .primary:hover { filter:brightness(1.06); }
+#gate .primary:active { transform:translateY(1px); }
+#gate .primary[disabled] { opacity:.55; cursor:default; }
+#gate .msg { margin:0 0 14px; padding:10px 12px; border-radius:9px; font-size:12px; line-height:1.6;
+  border:1px solid #2a2110; background:rgba(232,194,92,.07); color:#e8c25c; }
+#gate .msg.bad { border-color:#3a1c1c; background:rgba(255,110,90,.08); color:#ff9c8b; }
+#gate .msg[hidden] { display:none; }
+#gate .fine { margin:16px 0 0; font-size:10px; line-height:1.7; color:#5f6979; letter-spacing:.04em; }
+#gate .fine a { color:#8b95a6; }
+/* signed-in chip */
+#acct { position:fixed; top:14px; right:150px; z-index:1001; display:flex; align-items:center; gap:8px;
+  padding:7px 11px; border-radius:9px; border:1px solid #1d232e; background:rgba(10,13,18,.9);
+  font-family:"DejaVu Sans Mono",monospace; font-size:10px; letter-spacing:.12em; color:#a8b2c2; }
+#acct[hidden] { display:none; }
+#acct b { color:#e8c25c; font-weight:600; }
+#acct button { background:none; border:0; color:#8b95a6; font:inherit; letter-spacing:.12em; cursor:pointer; padding:0 2px; }
+#acct button:hover { color:#e7ecf4; }
+/* admin panel */
+#admin { position:fixed; inset:0; z-index:1020; display:flex; align-items:center; justify-content:center;
+  padding:28px; background:rgba(4,6,9,.86); backdrop-filter:blur(10px); font-family:"DejaVu Sans",Arial,sans-serif; }
+#admin[hidden] { display:none; }
+#admin .sheet { width:min(96vw,940px); max-height:86vh; display:flex; flex-direction:column;
+  background:linear-gradient(180deg, rgba(14,17,23,.98), rgba(9,11,15,.99)); border:1px solid rgba(232,194,92,.20);
+  border-radius:16px; overflow:hidden; box-shadow:0 30px 90px rgba(0,0,0,.7); }
+#admin header { display:flex; align-items:center; justify-content:space-between; gap:16px;
+  padding:18px 22px; border-bottom:1px solid #171d26; }
+#admin h2 { margin:0; font-size:12px; letter-spacing:.26em; color:#e8c25c; font-weight:600; }
+#admin .count { font-family:"DejaVu Sans Mono",monospace; font-size:11px; color:#7d879a; letter-spacing:.10em; }
+#admin .close { background:none; border:1px solid #232a35; color:#a8b2c2; border-radius:8px; padding:7px 12px;
+  font:inherit; font-size:11px; letter-spacing:.14em; cursor:pointer; }
+#admin .body { overflow:auto; padding:6px 8px 16px; }
+#admin table { width:100%; border-collapse:collapse; font-size:12.5px; }
+#admin th { position:sticky; top:0; background:#0b0e13; text-align:left; padding:12px 14px;
+  font-size:10px; letter-spacing:.16em; color:#7d879a; font-weight:500; border-bottom:1px solid #171d26; }
+#admin td { padding:12px 14px; border-bottom:1px solid #12171f; color:#cfd7e4; vertical-align:middle; }
+#admin td.mail { color:#eef2f8; }
+#admin td.dim { color:#7d879a; font-family:"DejaVu Sans Mono",monospace; font-size:11px; white-space:nowrap; }
+#admin .role { display:inline-block; padding:3px 8px; border-radius:999px; font-size:10px; letter-spacing:.14em;
+  border:1px solid #232a35; color:#9aa5b6; }
+#admin .role.admin { border-color:rgba(232,194,92,.45); color:#e8c25c; background:rgba(232,194,92,.07); }
+#admin .reset { background:rgba(255,255,255,.03); border:1px solid #232a35; color:#cfd7e4; border-radius:7px;
+  padding:6px 10px; font:inherit; font-size:11px; letter-spacing:.08em; cursor:pointer; white-space:nowrap; }
+#admin .reset:hover { border-color:rgba(232,194,92,.45); color:#e8c25c; }
+#admin .state { font-family:"DejaVu Sans Mono",monospace; font-size:10px; letter-spacing:.14em; }
+#admin .state.on { color:#6ee7a8; }
+#admin .state.off { color:#ff9c8b; }
+#admin .acts { display:flex; gap:6px; justify-content:flex-end; }
+#admin .newpw { font-family:"DejaVu Sans Mono",monospace; font-size:11px; color:#e8c25c;
+  padding:5px 8px; border:1px dashed rgba(232,194,92,.45); border-radius:6px; }
+#admin .note { padding:14px 22px; font-size:12px; color:#7d879a; line-height:1.7; border-top:1px solid #171d26; }
+#admin .note[hidden] { display:none; }
+@media (max-width:640px) {
+  #gate .card { padding:26px 20px 20px; }
+  #acct { right:12px; top:58px; }
+  #admin { padding:12px; }
+  #admin th:nth-child(5), #admin td:nth-child(5) { display:none; }
+}
+
+/* the login must be usable while the office is still loading behind it */
+#fatal { z-index:1010; }
