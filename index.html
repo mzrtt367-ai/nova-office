@@ -247,6 +247,10 @@
     <button class="tgt" data-t="grok">Grok</button>
     <button class="tgt" data-t="openrouter">OpenRouter</button>
     <button class="tgt" data-t="nova">Nova</button>
+    <button class="tgt per" data-t="karim">Karim</button>
+    <button class="tgt per" data-t="captain">Captain</button>
+    <button class="tgt per" data-t="adam">Adam</button>
+    <button class="tgt per" data-t="layla">Layla</button>
   </div>
   <input id="say" placeholder="Tell the office what to do...">
   <button class="btn" id="send">Send</button>
@@ -266,6 +270,25 @@
       <option value="grok">Grok</option>
       <option value="openrouter">OpenRouter</option>
     </select>
+    <div class="teamkeys">
+      <div class="tkh">TEAM KEYS <span>one per person · each on his own provider</span></div>
+      <div class="tk"><b style="color:#e8eef8">KARIM</b>
+        <select class="k" id="p-karim-prov"><option value="gemini">Gemini</option><option value="grok">Grok</option><option value="openrouter">OpenRouter</option></select>
+        <input class="k" id="p-karim-key" type="password" autocomplete="off" spellcheck="false" placeholder="Karim's own key">
+      </div>
+      <div class="tk"><b style="color:#9aa6b8">CAPTAIN</b>
+        <select class="k" id="p-captain-prov"><option value="gemini">Gemini</option><option value="grok">Grok</option><option value="openrouter">OpenRouter</option></select>
+        <input class="k" id="p-captain-key" type="password" autocomplete="off" spellcheck="false" placeholder="Captain's own key">
+      </div>
+      <div class="tk"><b style="color:#6f9dff">ADAM</b>
+        <select class="k" id="p-adam-prov"><option value="gemini">Gemini</option><option value="grok">Grok</option><option value="openrouter">OpenRouter</option></select>
+        <input class="k" id="p-adam-key" type="password" autocomplete="off" spellcheck="false" placeholder="Adam's own key">
+      </div>
+      <div class="tk"><b style="color:#c4577a">LAYLA</b>
+        <select class="k" id="p-layla-prov"><option value="gemini">Gemini</option><option value="grok">Grok</option><option value="openrouter">OpenRouter</option></select>
+        <input class="k" id="p-layla-key" type="password" autocomplete="off" spellcheck="false" placeholder="Layla's own key">
+      </div>
+    </div>
     <div class="note" id="keyNote"></div>
     <div style="display:flex;gap:8px;margin-top:18px">
       <button class="btn gold" id="saveKeys">Save</button>
