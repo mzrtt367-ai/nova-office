@@ -208,7 +208,7 @@ const fmt = iso => { try { return new Date(iso).toLocaleString(undefined, { year
     return;
   }
   sb = mod.createClient(CFG.url, CFG.anonKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
-  window.__NOVA_AUTH = { ready: true, client: !!sb };
+  window.__NOVA_AUTH = { ready: true, client: sb };
   const { data } = await sb.auth.getSession();
   session = data.session;
   await onSession();
