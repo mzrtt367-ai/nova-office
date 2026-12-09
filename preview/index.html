@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Preview · Nova Office (character preview)</title>
+<style>
+  :root { --gold:#e8c25c; --bg:#07090d; --panel:rgba(10,13,18,.92); --line:#1d232e; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:#e7ecf4;
+    font-family:"DejaVu Sans",Arial,sans-serif; overflow:hidden; }
+  canvas { display:block; position:fixed; inset:0; }
+  .hud { position:fixed; z-index:5; }
+  #views { position:fixed; left:18px; bottom:82px; display:flex; gap:8px; z-index:14; }
+  #views .btn { padding:7px 12px; font-size:11px; letter-spacing:.14em; }
+  #stick { position:fixed; left:20px; bottom:140px; width:96px; height:96px; border-radius:50%;
+    background:rgba(12,16,22,.55); border:1px solid rgba(200,165,60,.35); z-index:15; touch-action:none; }
+  #stick[hidden] { display:none; }
+  #stick i { position:absolute; left:50%; top:50%; width:34px; height:34px; margin:-17px 0 0 -17px;
+    border-radius:50%; background:rgba(232,194,92,.55); display:block; }
+  @media (max-width:640px) {
+    #views { left:10px; bottom:152px; flex-wrap:wrap; gap:6px; }
+    #views .btn { padding:6px 9px; font-size:10px; }
+    #stick { left:14px; bottom:206px; }
+  }
+  #load { position:fixed; inset:0; z-index:998; background:#07090d; display:flex; align-items:center; justify-content:center; }
+  #load[hidden] { display:none; }
+  #load .lwrap { width:min(78vw,420px); text-align:center; }
+  #load .lbrand { font-size:13px; letter-spacing:.32em; color:#e8c25c; margin-bottom:18px; }
+  #load .lbar { height:3px; background:rgba(255,255,255,.08); border-radius:2px; overflow:hidden; }
+  #load .lbar i { display:block; height:100%; width:0; background:#e8c25c; transition:width .25s linear; }
+  #load .ltext { margin-top:12px; font-size:12px; color:#8b95a6; letter-spacing:.06em; line-height:1.6; }
+  #fatal { position:fixed; inset:0; z-index:999; background:#07090d; color:#e7ecf4;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
+    padding:28px; text-align:center; font-family:"DejaVu Sans",Arial,sans-serif; }
+  #fatal[hidden] { display:none; }
+  #fatal h1 { font-size:15px; letter-spacing:.32em; color:#e8c25c; margin:0; }
+  #fatal p { margin:0; max-width:34em; line-height:1.6; font-size:14px; color:#cfd7e4; }
+  #fatal .hint { color:#8b95a6; font-size:13px; }
+  #fatal button { margin-top:6px; background:rgba(12,16,22,.9); border:1px solid #5c4a1c;
+    color:#e8c25c; padding:11px 20px; border-radius:9px; font-size:14px; cursor:pointer; }
+  .lab { position:fixed; z-index:4; pointer-events:none; display:flex; align-items:center; gap:6px;
+    font-family:"DejaVu Sans Mono",monospace; font-size:10px; letter-spacing:.16em; white-space:nowrap;
+    color:#d6dde8; text-shadow:0 1px 8px rgba(0,0,0,.95); will-change:transform,opacity; transition:opacity .25s linear; }
+  .lab i { width:5px; height:5px; border-radius:50%; background:#5a6270; box-shadow:0 0 6px currentColor; }
+  .lab u { text-decoration:none; color:#8b95a6; font-size:9px; letter-spacing:.12em; }
+  .lab[data-s="online"] i { background:#6ee7a8; color:#6ee7a8; }
+  .lab[data-s="working"] i { background:#ffcf6a; color:#ffcf6a; animation:pulse 1.1s ease-in-out infinite; }
+  .lab[data-s="error"] i { background:#ff7a6a; color:#ff7a6a; }
+  @keyframes pulse { 0%,100% { opacity:.35 } 50% { opacity:1 } }
+  #brand { top:18px; left:22px; font-size:13px; letter-spacing:.32em; color:#8b95a6; display:flex; align-items:center; gap:9px; }
+  #bmark { height:15px; width:15px; display:block; opacity:.95; }
+  #brand b { color:var(--gold); letter-spacing:.32em; }
+  #topbtns { top:14px; right:18px; display:flex; gap:8px; z-index:14; }
+  /* fixed width so the bar never changes size as the label changes, and never slides under the account chip */
+  #btnQuality { width:136px; text-align:center; }
+  #ceil { top:60px; right:18px; display:flex; gap:10px; align-items:center; z-index:14; }
+  #ceilRange { -webkit-appearance:none; appearance:none; width:104px; height:3px; border-radius:2px;
+    background:linear-gradient(90deg,#c9a86a,#2a303c); outline:none; cursor:pointer; }
+  #ceilRange::-webkit-slider-thumb { -webkit-appearance:none; width:13px; height:13px; border-radius:50%;
+    background:#e7d3a4; border:1px solid #6b5a2e; cursor:pointer; }
+  #ceilRange::-moz-range-thumb { width:13px; height:13px; border-radius:50%; background:#e7d3a4; border:1px solid #6b5a2e; cursor:pointer; }
+  #ceilLabel { font-size:10.5px; letter-spacing:.18em; color:#8b95a6; }
+  .btn { background:rgba(12,16,22,.9); border:1px solid var(--line); color:#cfd7e4;
+    padding:9px 14px; border-radius:9px; font-size:13px; cursor:pointer; }
+  .btn:hover { border-color:#3a4557; }
+  .btn.gold { border-color:#5c4a1c; color:var(--gold); }
+  #bar { bottom:22px; left:50%; transform:translateX(-50%); display:flex; gap:8px;
+    align-items:center; background:var(--panel); border:1px solid var(--line);
+    border-radius:14px; padding:10px; width:min(940px, calc(100vw - 40px));
+    backdrop-filter:blur(8px); }
+  #targets { display:flex; gap:6px; }
+  .tgt { padding:8px 11px; border-radius:8px; border:1px solid var(--line);
+    background:#0d1117; color:#9aa5b6; font-size:12px; cursor:pointer; white-space:nowrap; }
+  .tgt.on { color:#0b0d11; background:var(--gold); border-color:var(--gold); font-weight:bold; }
+  #say { flex:1; min-width:120px; background:#0b0f15; border:1px solid var(--line);
+    color:#e7ecf4; border-radius:9px; padding:11px 12px; font-size:14px; outline:none; }
+  #say:focus { border-color:#4a3d1a; }
+  #mic { width:42px; height:42px; border-radius:50%; }
+  #mic.rec { background:#3a1414; border-color:#7a2a2a; color:#ff9b9b; }
+  #chat { top:0; right:0; bottom:0; width:min(430px, 100vw); background:var(--panel);
+    border-left:1px solid var(--line); display:none; flex-direction:column; }
+  #chat.open { display:flex; }
+  #chatHead { padding:16px 18px; border-bottom:1px solid var(--line); display:flex;
+    justify-content:space-between; align-items:center; }
+  #chatHead h2 { margin:0; font-size:15px; letter-spacing:.18em; color:var(--gold); }
+  #msgs { flex:1; overflow:auto; padding:14px; display:flex; flex-direction:column; gap:12px; }
+  .msg { border:1px solid var(--line); border-radius:11px; padding:10px 12px; background:#0b0f15; }
+  .who { font-size:10.5px; letter-spacing:.16em; text-transform:uppercase; margin-bottom:7px; }
+  .msg .body { font-size:13.5px; line-height:1.55; white-space:pre-wrap; word-break:break-word; }
+  .msg.err { border-color:#5b2222; }
+  .msg.err .body { color:#ffb0b0; }
+  .modal { position:fixed; inset:0; background:rgba(3,5,8,.78); display:none; z-index:20;
+    align-items:center; justify-content:center; padding:20px; }
+  .modal.open { display:flex; }
+  .card { background:#0a0d12; border:1px solid var(--line); border-radius:14px;
+    padding:22px; width:min(560px,100%); max-height:88vh; overflow:auto; }
+  .card h3 { margin:0 0 4px; font-size:15px; color:var(--gold); letter-spacing:.14em; }
+  .card p { color:#8b95a6; font-size:12.5px; line-height:1.6; margin:8px 0 16px; }
+  label { display:block; font-size:11.5px; letter-spacing:.1em; color:#9aa5b6; margin:12px 0 5px; }
+  input.k { width:100%; background:#0b0f15; border:1px solid var(--line); border-radius:8px;
+    padding:10px; color:#e7ecf4; font-family:"DejaVu Sans Mono",monospace; font-size:12.5px; }
+  .file { display:flex; justify-content:space-between; align-items:center; gap:10px;
+    border:1px solid var(--line); border-radius:9px; padding:10px 12px; margin-bottom:8px; font-size:13px; }
+  .file a { color:var(--gold); text-decoration:none; font-size:12px; }
+  .note { font-size:11.5px; color:#6f7a8c; margin-top:10px; line-height:1.5; }
+  /* the manager in the room is a real link to the real Nova: hover shows what it does, and a tap
+     on a phone opens the same Telegram chat */
+  #mgrLink { position:fixed; z-index:6; display:none; border-radius:14px; border:1px solid transparent;
+    transition:background .18s linear, border-color .18s linear; }
+  #mgrLink:hover { background:rgba(232,194,92,.10); border-color:rgba(232,194,92,.45); }
+  #mgrLink span { position:absolute; left:50%; bottom:calc(100% + 9px); transform:translateX(-50%);
+    white-space:nowrap; font-size:10px; letter-spacing:.10em; color:#0b0d11; background:var(--gold);
+    padding:4px 8px; border-radius:7px; opacity:.42; transition:opacity .15s linear; pointer-events:none;
+    font-weight:bold; }
+  #mgrLink:hover span { opacity:1; }
+  @media (max-width: 680px) { #mgrLink span { opacity:.75; font-size:10px; padding:4px 7px; } }
+
+  @media (max-width: 680px) {
+    #bar { flex-wrap:wrap; gap:6px; bottom:10px; width:calc(100vw - 20px); padding:8px; }
+    #targets { flex-wrap:wrap; order:1; }
+    #say { order:3; flex:1 1 100%; }
+    #send, #mic { order:2; }
+    #ceil { top:56px; right:10px; }
+    #topbtns { right:10px; }
+  }
+</style>
+<link rel="icon" href="../assets/logo-mark-1024.png">
+<link rel="stylesheet" href="../auth.css">
+<script>window.__LOAD_TOTAL = 8550000;</script>
+<script type="importmap">
+{"imports":{"three":"../vendor/three/build/three.module.js","three/addons/":"../vendor/three/examples/jsm/"}}
+</script>
+</head>
+<body>
+<div id="load">
+  <div class="lwrap">
+    <div class="lbrand">NOVA <b>OFFICE</b></div>
+    <div class="lbar"><i id="lfill"></i></div>
+    <div class="ltext" id="ltext">Downloading the office</div>
+  </div>
+</div>
+<div id="fatal" hidden>
+  <h1>NOVA OFFICE</h1>
+  <p id="fatalMsg">The office could not start.</p>
+  <p class="hint" id="fatalHint">Reload the page. If it happens again, open the link in Chrome or Safari.</p>
+  <button id="fatalReload" type="button">Reload</button>
+</div>
+<script>
+(function () {
+  var shown = false, hard = false;
+  function show(msg, hint, isHard) {
+    if (shown) return;
+    shown = true;
+    hard = !!isHard;
+    try {
+      document.getElementById('fatalMsg').textContent = msg;
+      if (hint) document.getElementById('fatalHint').textContent = hint;
+      document.getElementById('fatal').hidden = false;
+      var ld = document.getElementById('load'); if (ld) ld.hidden = true;
+    } catch (e) {}
+  }
+  window.__fatal = function (msg, hint) { show(msg, hint, true); };
+  window.__fatalHide = function () {
+    if (hard) return;
+    shown = false;
+    document.getElementById('fatal').hidden = true;
+  };
+  var btn = document.getElementById('fatalReload');
+  if (btn) btn.onclick = function () { location.reload(); };
+  try {
+    var c = document.createElement('canvas');
+    var gl = c.getContext('webgl2') || c.getContext('webgl') || c.getContext('experimental-webgl');
+    if (!gl) show('This browser cannot show 3D graphics: WebGL is turned off or not supported here.',
+      'Open the link in Chrome or Safari, and make sure hardware acceleration is on.', true);
+  } catch (e) {
+    show('This browser cannot show 3D graphics: WebGL failed to start.',
+      'Messaging apps often open links in their own stripped-down browser. Open the link in Chrome or Safari instead.', true);
+  }
+  window.addEventListener('error', function (ev) {
+    if (ev && ev.message) show('The office stopped while loading: ' + ev.message,
+      'Reload the page. If it keeps happening, send us the line above.', true);
+  });
+  window.addEventListener('unhandledrejection', function () {
+    show('The office could not finish loading.', 'Reload the page, or open the link in Chrome or Safari.', true);
+  });
+  // progress from real bytes received; the page only fails if the transfer stops or errors
+  var TOTAL = Number(window.__LOAD_TOTAL) || 0;
+  var got = 0, lastMove = Date.now(), started = Date.now();
+  var lfill = document.getElementById('lfill'), ltext = document.getElementById('ltext'), loadEl = document.getElementById('load');
+  function bytesIn() {
+    var n = 0;
+    try {
+      var rs = performance.getEntriesByType('resource');
+      for (var i = 0; i < rs.length; i++) n += (rs[i].transferSize || rs[i].encodedBodySize || 0);
+    } catch (e) {}
+    return n;
+  }
+  (function tick() {
+    if (window.__READY === true) { if (loadEl) loadEl.hidden = true; return; }
+    var n = bytesIn();
+    if (n > got + 256) { got = n; lastMove = Date.now(); }
+    var pct = TOTAL ? Math.min(99, Math.max(1, Math.round(got / TOTAL * 100))) : 0;
+    if (lfill) lfill.style.width = pct + '%';
+    if (ltext) ltext.textContent = 'Downloading the office' + (TOTAL ? ' ' + pct + '%' : '') +
+      (got ? '  ' + (got / 1048576).toFixed(1) + ' of ' + (TOTAL / 1048576).toFixed(1) + ' MB' : '');
+    if (Date.now() - lastMove > 15000) {
+      show('The download stalled.', 'Nothing has arrived for 15 seconds. Check the connection and reload.', true);
+    } else if (Date.now() - started > 90000) {
+      show('The office is still arriving after 90 seconds.', 'The connection looks slow right now. Reload to try again.', true);
+    }
+    setTimeout(tick, 250);
+  })();
+})();
+</script>
+<div id="brand" class="hud"><img id="bmark" src="assets/logo-mark-1024.png" alt="">NOVA <b>OFFICE</b></div>
+<div id="ceil" class="hud">
+  <span id="ceilLabel">CEILING</span>
+  <button class="btn gold" id="btnCeil" title="Toggle ceiling lights">ON</button>
+  <input id="ceilRange" type="range" min="0" max="100" step="1" value="100" title="Ceiling light level">
+</div>
+<div id="views" class="hud">
+  <button class="btn" data-view="wide" title="Wide view">Wide</button>
+  <button class="btn" data-view="desk" title="Desk view">Desk</button>
+  <button class="btn" data-view="supervisor" title="Nova's desk">Nova</button>
+  <button class="btn" data-view="door" title="From the door">Door</button>
+  <button class="btn gold" id="btnWalk" title="Walk inside the room">Walk</button>
+</div>
+<div id="stick" hidden><i></i></div>
+<a id="mgrLink" href="https://t.me/instinct_telegram_bot" target="_blank" rel="noopener"
+   aria-label="Open the real chat with Nova on Telegram"><span>CHAT WITH NOVA</span></a>
+<div id="topbtns" class="hud">
+  <button class="btn" id="btnQuality">Quality</button>
+  <button class="btn" id="btnFiles">Files</button>
+  <button class="btn gold" id="btnKeys">Keys</button>
+</div>
+
+<div id="chat" class="hud">
+  <div id="chatHead">
+    <h2 id="chatTitle">CONVERSATION</h2>
+    <button class="btn" id="btnClose">Close</button>
+  </div>
+  <div id="msgs"></div>
+</div>
+
+<div id="bar" class="hud">
+  <div id="targets">
+    <button class="tgt" data-t="all">All</button>
+    <button class="tgt" data-t="gemini">Gemini</button>
+    <button class="tgt" data-t="grok">Grok</button>
+    <button class="tgt" data-t="openrouter">OpenRouter</button>
+    <button class="tgt" data-t="nova">Nova</button>
+    <button class="tgt per" data-t="karim">Karim</button>
+    <button class="tgt per" data-t="captain">Captain</button>
+    <button class="tgt per" data-t="adam">Adam</button>
+    <button class="tgt per" data-t="layla">Layla</button>
+  </div>
+  <input id="say" placeholder="Tell the office what to do...">
+  <button class="btn" id="send">Send</button>
+  <button class="btn" id="mic" title="Speak">MIC</button>
+</div>
+
+<div class="modal" id="keysModal">
+  <div class="card">
+    <h3>PROVIDER KEYS</h3>
+    <p>Paste each key here. Keys are saved in this browser only (localStorage). They are never sent anywhere except straight to that provider from this page, and never written to the repo or to us.</p>
+    <label>GEMINI KEY <span style="color:#5f6a7c">(starts with AIza)</span></label><input class="k" id="k-gemini" type="password" autocomplete="off" spellcheck="false" placeholder="AIza...">
+    <label>GROK (xAI) KEY <span style="color:#5f6a7c">(starts with xai-)</span></label><input class="k" id="k-grok" type="password" autocomplete="off" spellcheck="false" placeholder="xai-...">
+    <label>OPENROUTER KEY <span style="color:#5f6a7c">(starts with sk-or-v1-)</span></label><input class="k" id="k-openrouter" type="password" autocomplete="off" spellcheck="false" placeholder="sk-or-v1-...">
+    <label>SUPERVISOR (NOVA) RUNS ON</label>
+    <select class="k" id="k-supervisor">
+      <option value="gemini">Gemini</option>
+      <option value="grok">Grok</option>
+      <option value="openrouter">OpenRouter</option>
+    </select>
+    <div class="teamkeys">
+      <div class="tkh">TEAM KEYS <span>one per person · each on his own provider</span></div>
+      <div class="tk"><b style="color:#e8eef8">KARIM</b>
+        <select class="k" id="p-karim-prov"><option value="gemini">Gemini</option><option value="grok">Grok</option><option value="openrouter">OpenRouter</option></select>
+        <input class="k" id="p-karim-key" type="password" autocomplete="off" spellcheck="false" placeholder="Karim's own key">
+      </div>
+      <div class="tk"><b style="color:#9aa6b8">CAPTAIN</b>
+        <select class="k" id="p-captain-prov"><option value="gemini">Gemini</option><option value="grok">Grok</option><option value="openrouter">OpenRouter</option></select>
+        <input class="k" id="p-captain-key" type="password" autocomplete="off" spellcheck="false" placeholder="Captain's own key">
+      </div>
+      <div class="tk"><b style="color:#6f9dff">ADAM</b>
+        <select class="k" id="p-adam-prov"><option value="gemini">Gemini</option><option value="grok">Grok</option><option value="openrouter">OpenRouter</option></select>
+        <input class="k" id="p-adam-key" type="password" autocomplete="off" spellcheck="false" placeholder="Adam's own key">
+      </div>
+      <div class="tk"><b style="color:#c4577a">LAYLA</b>
+        <select class="k" id="p-layla-prov"><option value="gemini">Gemini</option><option value="grok">Grok</option><option value="openrouter">OpenRouter</option></select>
+        <input class="k" id="p-layla-key" type="password" autocomplete="off" spellcheck="false" placeholder="Layla's own key">
+      </div>
+    </div>
+    <div class="note" id="keyNote"></div>
+    <div style="display:flex;gap:8px;margin-top:18px">
+      <button class="btn gold" id="saveKeys">Save</button>
+      <button class="btn" id="closeKeys">Close</button>
+    </div>
+  </div>
+</div>
+
+<div id="filesPage" hidden>
+  <div class="files-head">
+    <div class="files-title">
+      <h3>FILES</h3>
+      <div id="filesWho" class="files-sub"></div>
+    </div>
+    <div class="files-tools">
+      <button class="btn" id="filesRefresh">Refresh</button>
+      <button class="btn gold" id="filesClose">Close</button>
+    </div>
+  </div>
+  <div id="filesBody" class="files-body"></div>
+</div>
+
+<script src="../config.js"></script>
+<script type="module" src="../auth.js"></script>
+<script type="module" src="./scene.js"></script>
+<script type="module" src="../appui.js"></script>
+<script src="../bridge.js"></script>
+<script src="../files.js"></script>
+</body>
+</html>
