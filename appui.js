@@ -162,11 +162,15 @@ function setTarget(t) {
 function providerKey(id) { return S.keys[id] || ''; }
 
 // ---- floating desk labels: name + live state, projected from the 3D anchor
-const LABELS = ['gemini', 'grok', 'openrouter', 'nova'];
+// The room is staffed by six people; the chat panel is still keyed by AI provider, so each
+// person is bound to the provider whose desk screen and chat they sit behind.
+const CHAR_PROVIDER = { yassin: 'grok', karim: 'gemini', captain: 'grok', adam: 'openrouter', layla: 'gemini', nova: 'supervisor' };
+const CHAR_ROLE = { yassin: 'correspondent', karim: 'researcher', captain: 'team trainer', adam: 'programmer', layla: 'designer', nova: 'office manager' };
+const LABELS = Object.keys(CHAR_PROVIDER);
 const labelEls = {};
+function providerOf(id) { return CHAR_PROVIDER[id] === 'supervisor' ? (S.keys.supervisor || 'gemini') : (CHAR_PROVIDER[id] || id); }
 function deskBaseState(id) {
-  const key = id === 'nova' ? providerKey(S.keys.supervisor || 'gemini') : providerKey(id);
-  return key ? 'online' : 'offline';
+  return providerKey(providerOf(id)) ? 'online' : 'offline';
 }
 function buildLabels() {
   for (const id of LABELS) {
@@ -175,6 +179,7 @@ function buildLabels() {
     el.className = 'lab';
     el.dataset.s = st;
     el.innerHTML = '<i></i><b>' + id.toUpperCase() + '</b><u>' + st + '</u>';
+    el.title = CHAR_ROLE[id] || '';
     document.body.appendChild(el);
     labelEls[id] = el;
   }
@@ -190,6 +195,18 @@ function syncScreens() {
     if (s.status === 'working') { queue++; continue; }
     if (!hasKey) sc.set(id, { status: 'offline', note: `no ${PROVIDERS[id].label} key set. Open Keys and paste one; nothing is invented here.` });
     else sc.set(id, { status: 'idle', note: `${PROVIDERS[id].label} key set. Waiting for a task.` });
+  }
+  // each person's own monitor follows the provider bound to their desk
+  for (const id of LABELS) {
+    if (!sc.states[id]) continue;
+    const prov = providerOf(id);
+    const ps = sc.states[prov];
+    if (ps && ps.status === 'working') {
+      sc.set(id, { status: 'working', task: ps.task, lines: ps.lines, shown: ps.shown, total: ps.total, tokens: ps.tokens });
+      continue;
+    }
+    if (providerKey(prov)) sc.set(id, { status: 'idle', note: `${PROVIDERS[prov].label} key set. Waiting for a task.` });
+    else sc.set(id, { status: 'offline', note: `no ${PROVIDERS[prov].label} key set. Open Keys and paste one.` });
   }
   sc.set('board', { queue, files: S.files.length });
 }
@@ -224,6 +241,28 @@ function tickLabels() {
     el.style.fontSize = fs.toFixed(1) + 'px';
     el.style.opacity = op.toFixed(3);
     el.style.transform = 'translate(-50%,-100%) translate(' + sx.toFixed(1) + 'px,' + sy.toFixed(1) + 'px)';
+  }
+  // the manager is the door to the real Nova: a normal link pinned over her body, so a tap on a
+  // phone works the same as a click on a desktop
+  const link = document.getElementById('mgrLink');
+  if (link) {
+    const mgr = INFO.chars.find(c => String(c.name).toUpperCase() === 'NOVA');
+    if (!mgr) link.style.display = 'none';
+    else {
+      const top = new O.THREE.Vector3(mgr.x, mgr.headY + 0.16, mgr.z).project(O.camera);
+      const bot = new O.THREE.Vector3(mgr.x, mgr.seatY - 0.12, mgr.z).project(O.camera);
+      if (top.z > 1 || bot.z > 1) link.style.display = 'none';
+      else {
+        const x1 = (top.x * 0.5 + 0.5) * innerWidth, y1 = (-top.y * 0.5 + 0.5) * innerHeight;
+        const x2 = (bot.x * 0.5 + 0.5) * innerWidth, y2 = (-bot.y * 0.5 + 0.5) * innerHeight;
+        const h = Math.max(26, Math.abs(y2 - y1) + 8), w = Math.max(30, h * 0.55);
+        link.style.display = 'block';
+        link.style.width = w.toFixed(1) + 'px';
+        link.style.height = h.toFixed(1) + 'px';
+        link.style.left = (x1 - w / 2).toFixed(1) + 'px';
+        link.style.top = (Math.min(y1, y2) - 4).toFixed(1) + 'px';
+      }
+    }
   }
 }
 
@@ -366,9 +405,10 @@ function boot() {
     const hit = ray.intersectObjects(window.__OFFICE.pickables, false)[0];
     if (hit) {
       const desk = hit.object.userData.desk;
-      setTarget(desk === 'nova' ? 'nova' : desk);
+      const prov = desk === 'nova' ? 'nova' : (CHAR_PROVIDER[desk] || desk);
+      setTarget(prov);
       $('#chat').classList.add('open');
-      addMsg(desk === 'nova' ? 'nova' : desk, `You are talking to ${desk === 'nova' ? 'Nova' : PROVIDERS[desk].label}.`, { note: 'desk' });
+      addMsg(prov, `You are talking to ${prov === 'nova' ? 'Nova' : PROVIDERS[prov].label}.`, { note: desk === 'nova' ? 'desk' : desk });
     }
   });
 }
