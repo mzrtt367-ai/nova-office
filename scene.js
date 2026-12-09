@@ -8,7 +8,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { seatPose, supervisorPose, standPose, boneExtents, placeHand, placeLeg, curlFinger, aimFingerAt, aimBone } from './charpose.js';
-import { makeSurface, setScreen, streamScreen, appendScreen, tickScreens, drawBoard, typingIntensity, SCREENS } from './screens.js';
+import { makeSurface, setScreen, streamScreen, appendScreen, tickScreens, drawBoard, typingIntensity, SCREENS, setScreenRate } from './screens.js';
 
 const params = new URLSearchParams(location.search);
 const ANGLE = params.get('angle') || 'wide';
@@ -42,11 +42,34 @@ const COL = {
 const SMALL = Math.min(window.innerWidth, window.innerHeight) < 640 ||
   /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
 const CINE = params.get('cine') === '1';
-const renderer = new THREE.WebGLRenderer({ antialias: !SMALL && !CINE, preserveDrawingBuffer: true });
-renderer.setPixelRatio(SMALL ? Math.min(window.devicePixelRatio || 1, 1.25) : 1);
+
+// ------------------------------------------------------------- quality levels
+// Three levels. HIGH is exactly the look the room had before this switch. LOW is the lite mode
+// for weak integrated graphics (his Windows box runs a Radeon HD 8450G at 1366x768, where the
+// cost is fill rate and the shadow pass). MEDIUM sits between them. The choice is remembered in
+// this browser as nova.quality and starts at LOW on a first visit; the QUALITY button cycles.
+const LEVELS = {
+  low:    { pr: 0.75, aa: false, shadow: 512,  basicShadow: true,  cap: 30, screenMs: 220 },
+  medium: { pr: 0.90, aa: true,  shadow: 1024, basicShadow: false, cap: 45, screenMs: 140 },
+  high:   { pr: 1.00, aa: true,  shadow: 2048, basicShadow: false, cap: 0,  screenMs: 80  }
+};
+function pickQuality() {
+  const q = String(params.get('quality') || '').toLowerCase();
+  if (LEVELS[q]) return q;
+  if (params.get('lite') === '1') return 'low';     // old links still work
+  if (params.get('lite') === '0') return 'high';
+  const saved = localStorage.getItem('nova.quality');
+  if (LEVELS[saved]) return saved;
+  return 'low';
+}
+const QUALITY = pickQuality();
+const Q = LEVELS[QUALITY];
+const LITE = QUALITY === 'low';
+const renderer = new THREE.WebGLRenderer({ antialias: !SMALL && !CINE && Q.aa, preserveDrawingBuffer: QUALITY === 'high', powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, SMALL ? 1.25 : 1, Q.pr));
 renderer.setSize(WIDTH, HEIGHT);
 renderer.shadowMap.enabled = !SMALL;
-renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.type = Q.basicShadow ? THREE.BasicShadowMap : THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -1000,7 +1023,7 @@ const key = new THREE.DirectionalLight(0xffe9cd, 2.1);
 key.position.set(6.5, 8.5, 7.5);
 key.target.position.set(-0.5, 0.6, -2);
 key.castShadow = true;
-key.shadow.mapSize.set(2048, 2048);
+key.shadow.mapSize.set(Q.shadow, Q.shadow);
 key.shadow.camera.left = -11; key.shadow.camera.right = 11;
 key.shadow.camera.top = 11; key.shadow.camera.bottom = -11;
 key.shadow.camera.near = 1; key.shadow.camera.far = 40;
@@ -2260,7 +2283,8 @@ window.__cine = (t, px, py, pz, tx, ty, tz, fov, door) => {
   animOffice(t);
   composer.render();
 };
-window.__OFFICE = { scene, camera, renderer, composer, THREE, desks: [], pickables: [] };
+window.__OFFICE = { scene, camera, renderer, composer, THREE, desks: [], pickables: [],
+  quality: QUALITY, level: Q, setQuality: null };
 window.__OFFICE.screen = { set: setScreen, stream: streamScreen, append: appendScreen, states: SCREENS, tick: tickScreens, board: drawBoard };
 window.__OFFICE.setCeiling = v => window.__OFFICE_DAY.setCeiling(v);
 window.__OFFICE.anim = animOffice;
@@ -2465,14 +2489,29 @@ function heroStep(dt) {
   composer.render();
   window.__READY = true;
   if (window.__fatalHide) window.__fatalHide();
+  // the QUALITY button cycles the level and reloads, because antialias and
+  // preserveDrawingBuffer are fixed when the WebGL context is created
+  window.__OFFICE.setQuality = (next) => {
+    if (!LEVELS[next]) return;
+    localStorage.setItem('nova.quality', next);
+    location.reload();
+  };
+  setScreenRate(Q.screenMs);
+
   // the room runs on its own: the loop is only skipped for a still render (?anim=<phase>)
   const STILL = (params.get('anim') !== null || params.get('cine') === '1') && params.get('live') !== '1';
   if (!STILL) {
     let last = performance.now();
+    let lastRender = 0;
     let elapsed = parseFloat(params.get('anim')) || 0;
+    const MIN_MS = Q.cap ? 1000 / Q.cap : 0;
     const loop = (now) => {
-      const dt = Math.min(0.1, ((now || performance.now()) - last) / 1000);
-      last = now || performance.now();
+      const t = now || performance.now();
+      // lite: draw at a capped rate. The clock still runs on real time, so the room moves at the
+      // same speed, it just paints fewer frames.
+      if (MIN_MS && t - lastRender < MIN_MS - 1) { requestAnimationFrame(loop); return; }
+      const dt = Math.min(0.1, (t - last) / 1000);
+      last = t; lastRender = t;
       dayT = (dayT + dt / DAY_PERIOD) % 1;
       rgbPhase = (rgbPhase + dt / 14) % 1;
       elapsed += dt;
