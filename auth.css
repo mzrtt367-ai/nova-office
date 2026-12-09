@@ -84,3 +84,10 @@
 
 /* the login must be usable while the office is still loading behind it */
 #fatal { z-index:1010; }
+
+/* the bridge: Nova's own replies, and his messages, read differently from the model replies */
+.msg.nova-reply { border-color:rgba(232,194,92,.45); background:linear-gradient(180deg, rgba(232,194,92,.07), rgba(11,15,21,.9));
+  box-shadow:inset 3px 0 0 rgba(232,194,92,.75); }
+.msg.nova-reply .who { color:#e8c25c; }
+.msg.mine { border-color:#243044; background:#0a1018; margin-left:34px; }
+.msg.mine .who { color:#8ea4c4; }
