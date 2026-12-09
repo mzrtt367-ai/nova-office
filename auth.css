@@ -91,3 +91,33 @@
 .msg.nova-reply .who { color:#e8c25c; }
 .msg.mine { border-color:#243044; background:#0a1018; margin-left:34px; }
 .msg.mine .who { color:#8ea4c4; }
+
+/* the files page: his own private folder, one row per file */
+#filesPage { position:fixed; inset:0; z-index:1005; background:rgba(6,9,13,.96);
+  backdrop-filter:blur(6px); display:flex; flex-direction:column; padding:26px 30px 30px; }
+#filesPage[hidden] { display:none; }
+.files-head { display:flex; align-items:flex-end; justify-content:space-between; gap:16px;
+  padding-bottom:14px; border-bottom:1px solid #1b2330; }
+.files-title h3 { margin:0; font-size:15px; letter-spacing:.28em; color:#e8c25c; }
+.files-sub { margin-top:6px; font-size:11px; color:#7d879a; letter-spacing:.06em; }
+.files-tools { display:flex; gap:8px; }
+.files-body { flex:1; overflow:auto; margin-top:14px; }
+.files-note { padding:26px 4px; font-size:13px; color:#7d879a; line-height:1.7; }
+.files-note.err { color:#e08a7a; }
+.file-row { display:grid; grid-template-columns:1fr auto auto; align-items:center; gap:16px;
+  padding:12px 14px; border:1px solid #1b2330; border-radius:10px; background:#0b0f15; margin-bottom:8px; }
+.file-name { display:flex; align-items:center; gap:10px; min-width:0; }
+.file-ico { font-family:"DejaVu Sans Mono",monospace; font-size:9px; letter-spacing:.1em; color:#8ea4c4;
+  border:1px solid #243044; border-radius:5px; padding:3px 5px; }
+.file-title { font-size:13px; color:#dfe4ec; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.file-meta { font-size:11px; color:#6b7688; white-space:nowrap; }
+.file-dl { padding:6px 14px; font-size:11px; }
+.file-chips { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+.file-chip { font-family:inherit; font-size:10px; letter-spacing:.12em; color:#0a0d12; background:#e8c25c;
+  border:0; border-radius:6px; padding:7px 11px; cursor:pointer; }
+.file-chip:disabled { opacity:.6; }
+@media (max-width:640px) {
+  #filesPage { padding:16px; }
+  .file-row { grid-template-columns:1fr auto; row-gap:6px; }
+  .file-meta { grid-column:1; }
+}
