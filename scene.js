@@ -701,11 +701,7 @@ function makeTower(scale = 1, phase = 0) {
 }
 
 // ---------------------------------------------------------------- desk layout
-const SCREEN = {
-  gemini: { title: 'GEMINI', accent: '#6f9dff', kind: 'code', subtitle: 'agent 01 · 14:22' },
-  grok: { title: 'GROK', accent: '#dfe4ec', kind: 'chat', subtitle: 'agent 02 · 14:23' },
-  openrouter: { title: 'OPENROUTER', accent: '#a98bff', kind: 'routes', subtitle: 'agent 03 · 14:23' },
-};
+// one desk screen per team member: each monitor is keyed by the person's key in WORKERS
 
 const DESK_Z = 1.30;      // centre of the worker desks
 // Desk surface, set from the seated body rather than the other way round: the hips solve to
@@ -718,19 +714,23 @@ const KB_Z = DESK_Z + 0.44;           // keyboard: 13 cm back from the near edge
 const MS_Z = DESK_Z + 0.455;          // mouse, alongside it
 const TIP_FIX = 0.025;    // the scanned fingertip sits this far above its own tip marker
 const CHAR_Z = 1.91;      // hips of the seated worker: the chair pulled in until the torso is at the desk edge
+// The team, left to right as the wide camera sees it: Yassin on his own by the window wall, then
+// the research pair (Karim, Captain), then the build pair (Adam, Layla). Nova keeps the raised desk.
 const WORKERS = [
-  { key: 'gemini', name: 'GEMINI', x: -4.2, model: 'ERIC', accent: '#6f9dff' },
-  { key: 'grok', name: 'GROK', x: 0.0, model: 'CARLA', accent: '#dfe4ec' },
-  { key: 'openrouter', name: 'OPENROUTER', x: 4.2, model: 'CLAUDIA', accent: '#a98bff' },
+  { key: 'yassin', name: 'YASSIN', role: 'correspondent', x: -4.6, model: 'yassin', accent: '#8fd0ff', provider: 'grok' },
+  { key: 'karim', name: 'KARIM', role: 'researcher', x: -2.3, model: 'karim', accent: '#6f9dff', provider: 'gemini' },
+  { key: 'captain', name: 'CAPTAIN', role: 'team trainer', x: 0.0, model: 'captain', accent: '#dfe4ec', provider: 'grok' },
+  { key: 'adam', name: 'ADAM', role: 'programmer', x: 2.3, model: 'adam', accent: '#a98bff', provider: 'openrouter' },
+  { key: 'layla', name: 'LAYLA', role: 'designer', x: 4.6, model: 'layla', accent: '#ffb0c8', provider: 'gemini' },
 ];
 
 const charSpecs = [];
 for (const wkr of WORKERS) {
-  const desk = makeDesk({ w: 2.35, d: 1.15, h: DESK_H });
+  const desk = makeDesk({ w: 2.1, d: 1.15, h: DESK_H });
   desk.position.set(wkr.x, 0, DESK_Z);
   scene.add(desk);
 
-  const s = SCREEN[wkr.key];
+  const s = { accent: wkr.accent };
   const mon = makeMonitor({ w: 0.74, h: 0.45, tex: makeSurface(wkr.key, { label: wkr.name, accent: s.accent, w: 1024, h: 640 }), accent: s.accent });
   mon.position.set(wkr.x, DESK_TOP + 0.285, DESK_Z - 0.34);
   scene.add(mon);
@@ -763,8 +763,8 @@ for (const wkr of WORKERS) {
   scene.add(chair);
   chairRigs.push({ name: wkr.name, mesh: chair, seatTop: 0.345 });
 
-  const tower = makeTower(0.82, (wkr.x + 4.2) / 8.4);
-  tower.position.set(wkr.x + 0.94, DESK_TOP, DESK_Z - 0.10);   // on the desk top, beside the monitor
+  const tower = makeTower(0.82, WORKERS.indexOf(wkr) / WORKERS.length);
+  tower.position.set(wkr.x + 0.80, DESK_TOP, DESK_Z - 0.10);   // on the desk top, beside the monitor
   tower.rotation.y = -Math.PI / 2;                          // squared to the desk, glass toward the room
   scene.add(tower);
 
@@ -852,7 +852,7 @@ novaTower.position.set(1.30, SUP_DESK_TOP, SUP_Z + 1.34);  // on her desk, right
 novaTower.rotation.y = -Math.PI / 2;
 scene.add(novaTower);
 
-charSpecs.push({ x: 0, y: PLAT.h, z: NOVA_Z, faceY: 0, model: 'NOVA', name: 'NOVA', kind: 'super', seatIx: 3 });
+charSpecs.push({ x: 0, y: PLAT.h, z: NOVA_Z, faceY: 0, model: 'manager', name: 'NOVA', kind: 'super', seatIx: 3 });
 
 // pendant lamp over the supervisor desk
 const pendant = new THREE.Group();
@@ -879,6 +879,11 @@ const wallScreen = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 2.0),
 wallScreen.position.set(-3.7, 2.35, -ROOM.d / 2 + 0.06);
 wallScreen.rotation.y = 0;
 scene.add(wallScreen);
+// the wall board and the app's key panel are keyed by AI provider, not by person, so the three
+// provider screens still exist even though the desks belong to the six people
+for (const [pid, pAccent] of [['gemini', '#6f9dff'], ['grok', '#dfe4ec'], ['openrouter', '#a98bff']]) {
+  if (!SCREENS[pid]) makeSurface(pid, { label: pid.toUpperCase(), accent: pAccent, w: 1024, h: 640 });
+}
 drawBoard([SCREENS.gemini, SCREENS.grok, SCREENS.openrouter], { queue: 0, files: 0 });
 scene.add((() => { const f = box(4.76, 2.16, 0.05, mat(0x090a0d, 0.5, 0.3), -3.7, 2.35, -ROOM.d / 2 + 0.02); return f; })());
 const backWash = new THREE.PointLight(0xff9f4d, 2.2, 6, 2);
@@ -1004,8 +1009,62 @@ const loader = new GLTFLoader();
 loader.setMeshoptDecoder(MeshoptDecoder);
 const load = u => new Promise((res, rej) => loader.load(u, res, undefined, rej));
 
+// The team uniform, painted onto the body mesh's own vertex colours: shirt on the spine and arms,
+// trousers on the hips and legs, skin left alone on the head and hands. Only meshes that ship
+// vertex colours are touched, and only their skinned body mesh; a garment keeps its own material.
+const UNI = { shirt: '#9fc4dc', trouser: '#4a5261' };
+const SHIRT_BONES = new Set(['spine', 'spine1', 'spine2', 'leftshoulder', 'leftarm', 'leftforearm',
+  'rightshoulder', 'rightarm', 'rightforearm']);
+const TROUSER_BONES = new Set(['hips', 'leftupleg', 'leftleg', 'leftfoot', 'lefttoebase',
+  'rightupleg', 'rightleg', 'rightfoot', 'righttoebase']);
+function applyUniform(root) {
+  const shirt = new THREE.Color(UNI.shirt), trouser = new THREE.Color(UNI.trouser);
+  root.traverse(o => {
+    if (!o.isMesh || !o.geometry) return;
+    const g = o.geometry;
+    let col = g.attributes.color;
+    if (!col || !g.attributes.skinIndex || !g.attributes.skinWeight || !o.skeleton) return;
+    if (!(col.array instanceof Float32Array)) {   // integer colours cannot take a fractional write
+      const f = new THREE.BufferAttribute(new Float32Array(col.count * 3), 3);
+      for (let i = 0; i < col.count; i++) f.setXYZ(i, col.getX(i), col.getY(i), col.getZ(i));
+      g.setAttribute('color', f);
+      col = f;
+    }
+    const names = o.skeleton.bones.map(b2 => String(b2.name || '').toLowerCase());
+    const si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+    for (let i = 0; i < col.count; i++) {
+      let best = -1, bw = -1;
+      for (let k = 0; k < 4; k++) {
+        const w = sw.getComponent(i, k);
+        if (w > bw) { bw = w; best = si.getComponent(i, k); }
+      }
+      const nm = names[best] || '';
+      if (SHIRT_BONES.has(nm)) col.setXYZ(i, shirt.r, shirt.g, shirt.b);
+      else if (TROUSER_BONES.has(nm)) col.setXYZ(i, trouser.r, trouser.g, trouser.b);
+      else if (nm === 'neck') {
+        const lum = col.getX(i) * 0.2126 + col.getY(i) * 0.7152 + col.getZ(i) * 0.0722;
+        if (lum < 0.55) col.setXYZ(i, shirt.r, shirt.g, shirt.b);
+      }
+    }
+    col.needsUpdate = true;
+    if (o.material) { o.material.vertexColors = true; o.material.needsUpdate = true; }
+  });
+}
+
+// The six team models, served from the asset CDN the office was built from (it answers with
+// access-control-allow-origin: *, so the page can load them directly). models/<name>.glb is used
+// instead whenever that file exists in the repo.
+const MODEL_SRC = {
+  manager: 'https://polyfork.dev/cdn/salaryman-commuter-4170c1.glb',
+  yassin: 'https://polyfork.dev/cdn/leading-man-d3366a.glb',
+  karim: 'https://polyfork.dev/cdn/doctor-d49de0.glb',
+  captain: 'https://polyfork.dev/cdn/school-teacher-8b8bfc.glb',
+  adam: 'https://polyfork.dev/cdn/seated-office-worker-854671.glb',
+  layla: 'https://polyfork.dev/cdn/front-desk-clerk-99f0c2.glb',
+};
+
 async function placeCharacter(spec) {
-  const gltf = await load(`models/${spec.model}.glb`);
+  const gltf = await load(MODEL_SRC[spec.model] || `models/${spec.model}.glb`);
   const root = gltf.scene;
   root.traverse(o => {
     if (o.isMesh) {
@@ -1019,6 +1078,7 @@ async function placeCharacter(spec) {
   const b0 = new THREE.Box3().setFromObject(root);
   const targetH = spec.kind === 'super' ? 1.80 : 1.76;
   root.scale.multiplyScalar(targetH / (b0.max.y - b0.min.y));
+  applyUniform(root);
 
   const KEY_PLANE_Y = KEY_TOP;               // top of the keycaps on the worker desks
   const LEANS = [0.0, 0.0, 0.0];   // each worker sits a little differently
@@ -1027,7 +1087,7 @@ async function placeCharacter(spec) {
     'index2l', 'middle2l', 'ring2l', 'pinky2l', 'index2r', 'middle2r', 'ring2r', 'pinky2r'];
   const _base = {};
   for (const n of _bn) if (b[n]) _base[n] = b[n].rotation.clone();
-  movers.push({ b, base: _base, phase: movers.length * 1.73, kind: spec.kind, name: spec.name, model: spec.model,
+  movers.push({ b, base: _base, phase: movers.length * 1.73, seed: hashSeed(spec.name), kind: spec.kind, name: spec.name, model: spec.model,
     keyY: spec.kind === 'super' ? null : KEY_PLANE_Y,
     mouse: spec.kind === 'super' ? null : { x: spec.x - 0.30, y: DESK_TOP, z: DESK_Z + 0.285 } });
 
@@ -1080,7 +1140,8 @@ async function placeCharacter(spec) {
       const sgn = sd === 'l' ? 1 : -1;
       // wrists a little inboard of the shoulder, fingers gathered and relaxed the way the
       // workers' hands sit, then the whole hand dropped until the fingertips reach the desk
-      const T = [spec.x + sgn * 0.30, SUP_DESK_TOP + 0.055, spec.z + 0.32];
+      const lift = b['index1' + sd] ? 0.055 : 0.030;   // no finger bones: the palm itself sits on the desk
+      const T = [spec.x + sgn * 0.30, SUP_DESK_TOP + lift, spec.z + 0.32];
       targets[sd] = T;
       const dirH = new THREE.Vector3(sgn * 0.05, -0.30, 0.95).normalize();
       const BENDS = [0.10, 0.30, 0.24];
@@ -1500,8 +1561,16 @@ async function placeCharacter(spec) {
       return r;
     };
 
-    // keyboard hand: laid along the keys, fingers curved and gathered, thumb on the space bar
-    {
+    // keyboard hand: laid along the keys, fingers curved and gathered, thumb on the space bar.
+    // The team's rigs carry no finger bones, so a hand there is one shape: it is placed by the
+    // wrist and laid flat on the keys rather than curled onto them.
+    const HAS_FINGERS = !!b['index1' + tSide];
+    if (!HAS_FINGERS) {
+      placeHand(b, tSide, { target: [kx, KEY_TOP + 0.030, KB_Z + 0.045], dir: [0.02 * tSgn, -0.16, -0.986], up: [0, 1, 0], elbowDrop: 0.05 });
+      placeHand(b, mSide, { target: [mx, MOUSE_TOP + 0.020, mz + 0.035], dir: [0.02 * mSgn, -0.10, -0.99], up: [0, 1, 0], elbowDrop: 0.05 });
+      holder.updateMatrixWorld(true);
+    }
+    if (HAS_FINGERS) {
       const dir = [0.02 * tSgn, -0.342, -0.940];     // the hand comes down to the keys at about 20 degrees
       const plane = KEY_TOP - 0.004 - TIP_FIX;      // marker sits above the flesh: aim it into the caps
       const D = Math.PI / 180;
@@ -1521,7 +1590,7 @@ async function placeCharacter(spec) {
 
     // mouse hand: relaxed, fingers draping over the front and sides, index along the button,
     // thumb against the left side of the mouse
-    {
+    if (HAS_FINGERS) {
       // the mouse hand is not solved to a fingertip: the heel of the palm rests on the desk and the
       // palm rides over the back of the mouse, so the wrist sits just above the desk and the hand
       // rises gently to the knuckles. The fingers then fall relaxed over the buttons.
@@ -1579,6 +1648,22 @@ const FINGERS = [['index2l', 0.0], ['middle2l', 0.55], ['ring2l', 1.1], ['pinky2
 // its own gap, so the rhythm reads as typing rather than a metronome.
 const PAT = [0, 2, 1, 3, 1, 0, 2, 1, 3, 2, 0, 1];
 const STK = 0.235, TAP = 0.30;
+// ---- per-person rhythm: every body gets its own clock, its own burst length and its own
+// pauses, hashed from its name, so two people never fall into step.
+function hashSeed(s) {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return h >>> 0;
+}
+function rand1(x) { const s = Math.sin(x * 12.9898) * 43758.5453; return s - Math.floor(s); }
+function vnoise(x) { const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f); return rand1(i) * (1 - u) + rand1(i + 1) * u; }
+const clamp01 = v => (v < 0 ? 0 : v > 1 ? 1 : v);
+// typing comes in flurries: quiet stretches, then a short burst, then quiet again
+function burstAmount(t, seed) {
+  const slow = vnoise(t / (3.4 + (seed % 7) * 0.55) + seed * 0.137);
+  const gate = clamp01((slow - 0.50) / 0.22);
+  return gate * (0.55 + 0.45 * Math.sin(t * (7.5 + (seed % 5)) + seed));
+}
 function typingAmount(ts, phase, i) {
   const base = ts / STK + phase;
   const k0 = Math.floor(base);
@@ -1598,6 +1683,7 @@ function animOffice(ts) {
   animSign(ts);
   for (const m of movers) {
     const p = m.phase, b = m.b, base = m.base;
+    const seed = m.seed || 0;
     // every character runs at its own speed and phase, so no two bodies move on the same beat
     const sp = m.sp || 1, t1 = ts * sp;
     // breathing: a slow deep layer under a faster shallow one, so it never reads as a sine wave
@@ -1605,26 +1691,45 @@ function animOffice(ts) {
     for (const n of ['abdomen', 'torso', 'chest']) {
       if (b[n] && base[n]) b[n].rotation.x = base[n].x + breath * (n === 'chest' ? 1.5 : 0.8);
     }
-    // attention: a held glance that moves in steps instead of sweeping back and forth
-    const glance = Math.tanh(Math.sin(t1 * 0.115 + p * 3.1) * 2.2);
-    const micro = Math.sin(t1 * 0.83 + p * 2.3) * 0.012;
+    // attention: a held glance that moves in steps instead of sweeping back and forth, on this
+    // person's own schedule, with a look up from the screen now and then
+    const glance = Math.tanh(Math.sin(t1 * (0.085 + (seed % 13) * 0.009) + p * 3.1) * 2.2);
+    const micro = Math.sin(t1 * (0.7 + (seed % 9) * 0.05) + p * 2.3) * 0.012;
+    const lookUp = vnoise(t1 * 0.13 + seed * 0.71) > 0.80 ? -0.11 : 0;
     if (b.head && base.head) {
       b.head.rotation.y = base.head.y + glance * 0.16 + micro;
-      b.head.rotation.x = base.head.x + Math.sin(t1 * 0.41 + p) * 0.020 + breath * 0.5
-        + Math.max(0, Math.sin(t1 * 0.07 + p)) * 0.02;     // now and then he looks down at the keys
+      b.head.rotation.x = base.head.x + Math.sin(t1 * (0.37 + (seed % 5) * 0.04) + p) * 0.020 + breath * 0.5 + lookUp;
     }
     // weight shift: slow, and the shoulders follow a little so the pose is never rigid
     if (b.abdomen && base.abdomen) {
-      b.abdomen.rotation.z = base.abdomen.z + Math.sin(t1 * 0.27 + p) * 0.026;
-      b.abdomen.rotation.y = base.abdomen.y + Math.sin(t1 * 0.17 + p * 1.7) * 0.030;
+      b.abdomen.rotation.z = base.abdomen.z + Math.sin(t1 * (0.19 + (seed % 7) * 0.013) + p) * 0.026;
+      b.abdomen.rotation.y = base.abdomen.y + Math.sin(t1 * (0.12 + (seed % 5) * 0.011) + p * 1.7) * 0.030;
     }
     // the whole body settles and rises a couple of millimetres as he breathes
     if (m.holder) m.holder.position.y = m.holderY + breath * 0.06;
     if (m.kind === 'super') {
-      // Nova sits, breathes, and turns to one worker or another, with a slow hand gesture now and then
-      if (b.upperarml && base.upperarml) b.upperarml.rotation.z = base.upperarml.z + Math.sin(t1 * 0.21 + p) * 0.05;
-      if (b.lowerarmr && base.lowerarmr) b.lowerarmr.rotation.x = base.lowerarmr.x + Math.max(0, Math.sin(t1 * 0.13 + p * 2.2)) * 0.10;
+      // Nova does not type: she sits up, watches the floor, and now and then lifts a hand while
+      // she talks. Her head drifts across the desks on a slow, uneven sweep with pauses in it.
+      const sweep = vnoise(t1 * 0.055 + seed * 0.31) * 2 - 1;
+      if (b.head && base.head) {
+        b.head.rotation.y = base.head.y + sweep * 0.44;
+        b.head.rotation.x = base.head.x - 0.04 + vnoise(t1 * 0.10 + seed * 0.53) * 0.07;
+      }
+      if (b.upperarml && base.upperarml) {
+        b.upperarml.rotation.z = base.upperarml.z + Math.max(0, vnoise(t1 * 0.085 + seed * 0.7) - 0.52) * 0.55;
+      }
+      if (b.lowerarmr && base.lowerarmr) b.lowerarmr.rotation.x = base.lowerarmr.x + Math.sin(t1 * 0.6) * 0.012;
       continue;
+    }
+    // typing in flurries, on this person's own rhythm: the forearms and hands work a little on the
+    // beat and settle completely still between bursts, and the hands never leave the keys
+    const burst = burstAmount(t1, seed);
+    m.burst = burst;
+    for (const sd of ['l', 'r']) {
+      const lo = b['lowerarm' + sd], hd = b['hand' + sd];
+      const blo = base['lowerarm' + sd], bhd = base['hand' + sd];
+      if (lo && blo) lo.rotation.x = blo.x - 0.020 * burst * (sd === 'l' ? 1 : 0.85);
+      if (hd && bhd) hd.rotation.x = bhd.x + 0.028 * burst * (0.5 + 0.5 * Math.sin(t1 * (10 + (seed % 5)) + (sd === 'l' ? 0 : 1.9)));
     }
     // typing: a fixed order of keystrokes with uneven spacing, so the fingers land in a
     // believable sequence instead of all twitching on the same beat
@@ -1713,7 +1818,7 @@ window.__OFFICE_DAY = {
 
 // ---------------------------------------------------------------- camera rigs
 const RIGS = {
-  wide: { pos: [-1.75, 3.0, 6.35], target: [0.25, 0.95, -3.9], fov: 68 },
+  wide: { pos: [0, 3.25, 7.6], target: [0, 0.92, -3.0], fov: 70 },
   desk: { pos: [1.18, 1.34, 3.12], target: [-0.12, 1.04, 1.02], fov: 43 },
   hands: { pos: [1.30, 1.16, 1.72], target: [0.0, 0.80, 1.66], fov: 34 },
   supervisor: { pos: [1.30, 2.30, -2.40], target: [-0.15, 1.56, -4.95], fov: 42 },
@@ -1740,7 +1845,7 @@ camera.updateProjectionMatrix();
 // outside the shell or into a desk. Orbit damps toward a target framing; walk moves the
 // camera itself at eye height with per-axis collision so it slides along obstacles.
 const OBST = [];
-for (const wkr of WORKERS) OBST.push({ x: wkr.x, z: DESK_Z, hx: 1.175, hz: 0.575, top: DESK_TOP + 0.025 });
+for (const wkr of WORKERS) OBST.push({ x: wkr.x, z: DESK_Z, hx: 1.05, hz: 0.575, top: DESK_TOP + 0.025 });
 OBST.push({ x: 0, z: SUP_Z + 0.9, hx: 1.65, hz: 0.625, top: PLAT.h + 0.81 });
 OBST.push({ x: 0, z: PLAT.z, hx: PLAT.w / 2, hz: PLAT.d / 2, top: PLAT.h, solid: true });
 
@@ -2222,9 +2327,7 @@ function heroStep(dt) {
     rig.mesh.position.set(w.x - 0.035, DESK_TOP, w.z - 0.085);
     m.mouse.x = +rig.mesh.position.x.toFixed(3); m.mouse.z = +rig.mesh.position.z.toFixed(3);
   }
-  registerDesk('gemini', WORKERS[0].x, DESK_Z + 0.4, 2.6, 2.0);
-  registerDesk('grok', WORKERS[1].x, DESK_Z + 0.4, 2.6, 2.0);
-  registerDesk('openrouter', WORKERS[2].x, DESK_Z + 0.4, 2.6, 2.0);
+  for (const wkr of WORKERS) registerDesk(wkr.key, wkr.x, DESK_Z + 0.4, 2.3, 2.0);
   registerDesk('nova', 0, SUP_Z + 1.0, 4.0, 2.6);
   if (SMALL) {
     // phone budget: keep the key, the window and one ceiling trough, drop the rest
