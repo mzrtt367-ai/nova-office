@@ -21,6 +21,17 @@ for (const [side, s] of [['left', 'l'], ['right', 'r']]) {
     for (let d = 1; d <= 4; d++) ALIAS['mixamorig' + side + 'hand' + f + d] = f + d + s;
   }
 }
+// The office team is rigged with plain Mixamo-style joint names and no prefix: Hips, Spine,
+// Spine1, Spine2, LeftShoulder, LeftArm, LeftForeArm, LeftHand, LeftUpLeg, LeftLeg, LeftFoot,
+// LeftToeBase. Same skeleton, same slots, just without "mixamorig".
+const PLAIN = {
+  hips: 'hips', spine: 'abdomen', spine1: 'torso', spine2: 'chest', neck: 'neck', head: 'head',
+  leftshoulder: 'shoulderl', rightshoulder: 'shoulderr', leftarm: 'upperarml', rightarm: 'upperarmr',
+  leftforearm: 'lowerarml', rightforearm: 'lowerarmr', lefthand: 'handl', righthand: 'handr',
+  leftupleg: 'upperlegl', rightupleg: 'upperlegr', leftleg: 'lowerlegl', rightleg: 'lowerlegr',
+  leftfoot: 'footl', rightfoot: 'footr', lefttoebase: 'footl_end', righttoebase: 'footr_end',
+};
+for (const k in PLAIN) if (!ALIAS[k]) ALIAS[k] = PLAIN[k];
 
 
 export function boneMap(root) {
