@@ -69,6 +69,7 @@
       const link = document.createElement('a');
       link.href = url;
       link.download = name || pathOf(path).split('/').pop();
+      link.target = '_blank';   // never replace the office with the file
       link.rel = 'noopener';
       document.body.appendChild(link);
       link.click();
