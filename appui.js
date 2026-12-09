@@ -114,7 +114,7 @@ function addMsg(who, text, opts = {}) {
   chat.classList.add('open');
   const p = PROVIDERS[who];
   const div = document.createElement('div');
-  div.className = 'msg' + (opts.err ? ' err' : '');
+  div.className = 'msg' + (opts.err ? ' err' : '') + (opts.cls ? ' ' + opts.cls : '');
   const color = p ? p.color : '#e8c25c';
   div.innerHTML = `<div class="who" style="color:${color}">${(p ? p.label : who.toUpperCase())}${opts.note ? ' · ' + opts.note : ''}</div><div class="body"></div>`;
   div.querySelector('.body').textContent = text;
@@ -343,7 +343,16 @@ async function send() {
   const text = $('#say').value.trim();
   if (!text) return;
   $('#say').value = '';
-  if (S.target === 'nova') return askNova(text);
+  if (S.target === 'nova') {
+    // Nova is a person, not a model: when the bridge is set up, the message goes to her inbox
+    // and her reply comes back through the poll. Without it, the old supervisor call still runs.
+    if (window.NOVA_BRIDGE && window.NOVA_BRIDGE.ready()) {
+      addMsg('you', text, { cls: 'mine' });
+      await window.NOVA_BRIDGE.send(text);
+      return;
+    }
+    return askNova(text);
+  }
   if (S.target === 'all') {
     const ids = ['gemini', 'grok', 'openrouter'].filter(id => providerKey(id));
     if (!ids.length) { addMsg('gemini', 'No keys saved yet. Open Keys and paste at least one.', { err: true }); return; }
@@ -352,6 +361,13 @@ async function send() {
   }
   await ask(S.target, text);
 }
+
+// the bridge renders its replies through here, so they land in the same log and the same panel
+window.__NOVA_CHAT__ = {
+  msg: (who, text, err) => addMsg(who, text, { err: !!err }),
+  reply: (text) => addMsg('nova', text, { note: 'from Nova', cls: 'nova-reply' }),
+  sent: text => addMsg('you', text, { cls: 'mine' })
+};
 
 // ---------------------------------------------------------------- wiring
 function boot() {
