@@ -31,6 +31,11 @@ export function makeSurface(id, opts) {
 }
 
 // real numbers only: what has actually arrived, what has actually been typed out
+// how often a dirty desk screen is redrawn: 80ms at high quality, 140 at medium, 220 at low.
+// The text still lands at the same pace; the canvas is simply painted less often.
+let DRAW_MS = 80;
+export function setScreenRate(ms) { DRAW_MS = ms || 80; }
+
 export function setScreen(id, patch) {
   const s = SCREENS[id]; if (!s) return;
   Object.assign(s, patch); s.dirty = true;
@@ -161,7 +166,7 @@ export function tickScreens(dtMs) {
       } else if (s.total > 0) { s.status = 'idle'; s.note = 'reply complete'; s.dirty = true; }
       else s.dirty = true;
     }
-    if (s.dirty && now - s.lastDraw > 80) { s.lastDraw = now; draw(s); }
+    if (s.dirty && now - s.lastDraw > DRAW_MS) { s.lastDraw = now; draw(s); }
   }
 }
 
