@@ -414,6 +414,26 @@ function boot() {
   $('#say').addEventListener('keydown', e => { if (e.key === 'Enter') send(); });
   document.querySelectorAll('.tgt').forEach(b => b.onclick = () => setTarget(b.dataset.t));
   $('#btnClose').onclick = () => $('#chat').classList.remove('open');
+  // quality switch: scene.js owns the level, this only cycles it and reloads
+  const qBtn = $('#btnQuality');
+  const Q_ORDER = ['low', 'medium', 'high'];
+  const paintQuality = () => {
+    const o = window.__OFFICE;
+    if (!qBtn || !o || !o.quality) return;
+    qBtn.textContent = 'Quality: ' + o.quality.charAt(0).toUpperCase() + o.quality.slice(1);
+    qBtn.title = 'Graphics level: low, medium, high. Click to cycle.';
+  };
+  paintQuality();
+  if (qBtn) {
+    const qTimer = setInterval(() => { if (window.__OFFICE) { paintQuality(); clearInterval(qTimer); } }, 120);
+    qBtn.onclick = () => {
+      const o = window.__OFFICE;
+      const cur = (o && o.quality) || 'low';
+      const next = Q_ORDER[(Q_ORDER.indexOf(cur) + 1) % Q_ORDER.length];
+      if (o && o.setQuality) o.setQuality(next);
+      else { localStorage.setItem('nova.quality', next); location.reload(); }
+    };
+  }
   $('#btnKeys').onclick = () => {
     $('#k-gemini').value = S.keys.gemini || '';
     $('#k-grok').value = S.keys.grok || '';
