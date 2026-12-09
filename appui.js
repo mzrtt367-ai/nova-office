@@ -82,6 +82,8 @@ const SUPERVISOR_MERGE = `You are Nova. You will receive the user's original tas
 const S = {
   target: 'all',
   keys: JSON.parse(localStorage.getItem('nova.keys') || '{}'),
+  people: JSON.parse(localStorage.getItem('nova.people') || '{}'),
+  personHist: { karim: [], captain: [], adam: [], layla: [] },
   log: JSON.parse(localStorage.getItem('nova.log') || '[]'),
   files: [],
   ceiling: Number(localStorage.getItem('nova.ceiling') ?? 1),
@@ -114,8 +116,9 @@ function addMsg(who, text, opts = {}) {
   const p = PROVIDERS[who];
   const div = document.createElement('div');
   div.className = 'msg' + (opts.err ? ' err' : '') + (opts.cls ? ' ' + opts.cls : '');
-  const color = p ? p.color : '#e8c25c';
-  div.innerHTML = `<div class="who" style="color:${color}">${(p ? p.label : who.toUpperCase())}${opts.note ? ' · ' + opts.note : ''}</div><div class="body"></div>`;
+  const color = p ? p.color : (PERSON_COLOR[who] || '#e8c25c');
+  const label = p ? p.label : (PERSON_LABEL[who] || who.toUpperCase());
+  div.innerHTML = `<div class="who" style="color:${color}">${label}${opts.note ? ' · ' + opts.note : ''}</div><div class="body"></div>`;
   div.querySelector('.body').textContent = text;
   msgsEl().appendChild(div);
   msgsEl().scrollTop = msgsEl().scrollHeight;
@@ -127,10 +130,28 @@ function addMsg(who, text, opts = {}) {
 function setTarget(t) {
   S.target = t;
   document.querySelectorAll('.tgt').forEach(b => b.classList.toggle('on', b.dataset.t === t));
-  $('#chatTitle').textContent = t === 'all' ? 'EVERYONE' : t.toUpperCase();
+  $('#chatTitle').textContent = t === 'all' ? 'EVERYONE' : (PERSON_LABEL[t] || t.toUpperCase());
 }
 
 function providerKey(id) { return S.keys[id] || ''; }
+
+// one key slot per person: each of them sits on his own provider, so two people can run on
+// different providers at the same time. Nothing here is shared with the provider tabs.
+const PERSON_LABEL = { karim: 'KARIM', captain: 'CAPTAIN', adam: 'ADAM', layla: 'LAYLA' };
+const PERSON_COLOR = { karim: '#e8eef8', captain: '#9aa6b8', adam: '#6f9dff', layla: '#c4577a' };
+const PERSON_PROMPT = {
+  karim: 'You are Karim, the researcher in a small AI office. You answer with what you actually know, the sources behind it and short concrete notes. First person, no preamble.',
+  captain: 'You are Captain, the team trainer in a small AI office. You answer with drills, steps and corrections a person can follow today. First person, no preamble.',
+  adam: 'You are Adam, the programmer in a small AI office. You answer with working code and the exact steps to run it. First person, no preamble.',
+  layla: 'You are Layla, the designer in a small AI office. You answer with layout, colour and type decisions, and why. First person, no preamble.',
+};
+function slotOf(id) {
+  const p = S.people[id];
+  if (p && p.provider) return p;
+  return { provider: CHAR_PROVIDER[id] || 'gemini', key: '' };
+}
+function slotKey(id) { return String(slotOf(id).key || '').trim(); }
+function savePeople() { localStorage.setItem('nova.people', JSON.stringify(S.people)); }
 
 // ---- floating desk labels: name + live state, projected from the 3D anchor
 // The room is staffed by six people; the chat panel is still keyed by AI provider, so each
@@ -167,17 +188,17 @@ function syncScreens() {
     if (!hasKey) sc.set(id, { status: 'offline', note: `no ${PROVIDERS[id].label} key set. Open Keys and paste one; nothing is invented here.` });
     else sc.set(id, { status: 'idle', note: `${PROVIDERS[id].label} key set. Waiting for a task.` });
   }
-  // each person's own monitor follows the provider bound to their desk
+  // each person has his own key slot and his own monitor: nothing is mirrored from a provider tab
   for (const id of LABELS) {
+    if (id === 'nova') continue;
     if (!sc.states[id]) continue;
-    const prov = providerOf(id);
-    const ps = sc.states[prov];
-    if (ps && ps.status === 'working') {
-      sc.set(id, { status: 'working', task: ps.task, lines: ps.lines, shown: ps.shown, total: ps.total, tokens: ps.tokens });
-      continue;
-    }
-    if (providerKey(prov)) sc.set(id, { status: 'idle', note: `${PROVIDERS[prov].label} key set. Waiting for a task.` });
-    else sc.set(id, { status: 'offline', note: `no ${PROVIDERS[prov].label} key set. Open Keys and paste one.` });
+    const s2 = sc.states[id];
+    if (s2.status === 'working') { queue++; continue; }
+    if (s2.status === 'error') continue;
+    const slot = slotOf(id);
+    const label = PERSON_LABEL[id] || id.toUpperCase();
+    if (slotKey(id)) sc.set(id, { status: 'idle', note: `${label} on ${PROVIDERS[slot.provider].label}. Waiting for work.` });
+    else sc.set(id, { status: 'offline', note: `${label} has no key yet. Open Keys and paste one.` });
   }
   sc.set('board', { queue, files: S.files.length });
 }
@@ -273,6 +294,47 @@ async function ask(workerId, prompt) {
   }
 }
 
+// A named person works on his own provider and his own key, and his desk monitor carries the
+// exchange with Mizo plus the real numbers: characters typed, percent, seconds, tokens.
+async function askPerson(id, prompt) {
+  const label = PERSON_LABEL[id] || id.toUpperCase();
+  const slot = slotOf(id);
+  const prov = PROVIDERS[slot.provider] ? slot.provider : 'gemini';
+  const p = PROVIDERS[prov];
+  const key = slotKey(id);
+  const sc = screen();
+  if (!key) {
+    if (sc) sc.set(id, { status: 'offline', note: `${label} has no key yet. Open Keys and paste one for ${label}.` });
+    addMsg(id, `I have no ${p.label} key yet. Open Keys and paste mine.`, { err: true });
+    return '';
+  }
+  const hist = S.personHist[id] || (S.personHist[id] = []);
+  hist.push({ role: 'user', content: prompt });
+  setDeskState(id, 'working');
+  LAST_USAGE = null;
+  if (sc) sc.set(id, { status: 'working', task: prompt, elapsed: 0, tokens: null, startedAt: performance.now(),
+    buf: 'MIZO \u203a ' + prompt + '\n\n' + label + ' \u203a ', lines: [], shown: 0, total: 0 });
+  try {
+    const reply = await p.call(key, hist.slice(-12), PERSON_PROMPT[id], (delta) => {
+      if (sc) sc.append(id, delta);
+    });
+    hist.push({ role: 'assistant', content: reply });
+    if (sc) sc.set(id, { tokens: LAST_USAGE });
+    addMsg(id, reply || '(empty reply)');
+    setDeskState(id, 'online');
+    return reply;
+  } catch (e) {
+    const msg = /Failed to fetch|NetworkError|TypeError/i.test(String(e.message))
+      ? `${label}: the browser call did not go through. Most likely CORS: ${p.url || 'this endpoint'} does not allow calls straight from a web page. That needs a small proxy; nothing else in the app changes.`
+      : `${label} error: ${e.message}`;
+    if (sc) sc.set(id, { status: 'error', note: msg.slice(0, 300), task: prompt });
+    addMsg(id, msg, { err: true });
+    setDeskState(id, 'error');
+    setTimeout(refreshLabels, 5000);
+    return '';
+  }
+}
+
 async function askNova(prompt) {
   const sup = S.keys.supervisor || 'gemini';
   const key = providerKey(sup);
@@ -324,6 +386,11 @@ async function send() {
     }
     return askNova(text);
   }
+  if (PERSON_LABEL[S.target]) {
+    addMsg('you', text, { cls: 'mine' });
+    await askPerson(S.target, text);
+    return;
+  }
   if (S.target === 'all') {
     const ids = ['gemini', 'grok', 'openrouter'].filter(id => providerKey(id));
     if (!ids.length) { addMsg('gemini', 'No keys saved yet. Open Keys and paste at least one.', { err: true }); return; }
@@ -352,6 +419,13 @@ function boot() {
     $('#k-grok').value = S.keys.grok || '';
     $('#k-openrouter').value = S.keys.openrouter || '';
     $('#k-supervisor').value = S.keys.supervisor || 'gemini';
+    for (const id of ['karim', 'captain', 'adam', 'layla']) {
+      const slot = slotOf(id);
+      const pv = document.getElementById('p-' + id + '-prov');
+      const kv = document.getElementById('p-' + id + '-key');
+      if (pv) pv.value = slot.provider;
+      if (kv) kv.value = slot.key || '';
+    }
     $('#keysModal').classList.add('open');
   };
   $('#closeKeys').onclick = () => $('#keysModal').classList.remove('open');
@@ -361,6 +435,13 @@ function boot() {
     S.keys.openrouter = $('#k-openrouter').value.trim();
     S.keys.supervisor = $('#k-supervisor').value;
     saveKeys();
+    for (const id of ['karim', 'captain', 'adam', 'layla']) {
+      const pv = document.getElementById('p-' + id + '-prov');
+      const kv = document.getElementById('p-' + id + '-key');
+      const prev = slotOf(id);
+      S.people[id] = { provider: (pv && pv.value) || prev.provider, key: ((kv && kv.value) || '').trim() };
+    }
+    savePeople();
     $('#keyNote').textContent = 'Saved in this browser only.';
     refreshLabels();
     syncScreens();
